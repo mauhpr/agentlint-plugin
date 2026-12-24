@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.13.1 (2026-12-24) — Checker inputs and approval history
+
+Use with AgentLint 2.13.1 or newer. Upgrade the Python engine separately.
+
+- Verify both read-only shell examples and real write denials through the packaged hooks.
+- Cover earlier host observations, resolved requests, cached Gradle tasks and missing Android instrumentation summaries.
+- The engine reports the input for each external CI check and supports `{file.snapshot}` for exact Git file content. The hook registrations and resolver are unchanged.
+
 ## v2.13.0 (2026-12-24) — Git snapshots and test evidence
 
 Use with AgentLint 2.13.0 or newer. Update the Python package separately and restart Claude Code when safe, without interrupting an existing approval.
