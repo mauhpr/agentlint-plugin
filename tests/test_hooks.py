@@ -117,6 +117,51 @@ class HookTests(unittest.TestCase):
             json.loads(output)["hookSpecificOutput"]["permissionDecision"], "deny"
         )
 
+    def test_async_findings_and_incomplete_analysis_reach_the_post_hook(self):
+        (self.project / "agentlint.yml").write_text("packs: [python, quality]\n")
+        path = self.project / "service.py"
+        payload = {
+            "session_id": "ast",
+            "cwd": str(self.project),
+            "tool_name": "Edit",
+            "tool_input": {"file_path": str(path)},
+        }
+        path.write_text(
+            "async def working():\n    async with lock:\n        refresh()\n"
+            "\nasync def missing(): return 'await'\n"
+        )
+        finding = self.hook("PostToolUse", payload)
+        self.assertIn("no-unnecessary-async", finding)
+        self.assertIn("service.py:5", finding)
+        self.assertNotIn("working()", finding)
+        path.write_text("def broken(private_marker\n")
+        output = json.loads(self.hook("PostToolUse", payload))
+        self.assertNotIn("decision", output)
+        advisory = output["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("analysis-incomplete", advisory)
+        self.assertIn("Python 3.", advisory)
+        self.assertIn("service.py:1", advisory)
+        self.assertIn("no-unnecessary-async", advisory)
+        self.assertNotIn("private_marker", advisory)
+
+    def test_native_test_names_are_exempt_from_both_size_limits(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal, quality]\n")
+        for name in ("SampleTest.kt", "SampleTests.swift", "Production.swift"):
+            with self.subTest(name=name):
+                path = self.project / name
+                path.write_text("// line\n" * 501)
+                output = self.hook(
+                    "PostToolUse",
+                    {
+                        "session_id": name,
+                        "cwd": str(self.project),
+                        "tool_name": "Write",
+                        "tool_input": {"file_path": str(path), "content": path.read_text()},
+                    },
+                )
+                for rule in ("max-file-size", "no-large-diff"):
+                    self.assertEqual(rule in output, name == "Production.swift")
+
     def test_shell_reads_and_writes_stay_separate_across_commands(self):
         (self.project / "agentlint.yml").write_text("packs: [universal, security]\n")
         for command in [
