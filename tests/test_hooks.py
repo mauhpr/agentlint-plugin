@@ -29,7 +29,11 @@ class HookTests(unittest.TestCase):
             "CLAUDE_PLUGIN_ROOT": str(ROOT),
             "CLAUDE_PROJECT_DIR": str(self.project),
             "AGENTLINT_CACHE_DIR": str(self.project / "cache"),
+            "AGENTLINT_RECEIPTS_DIR": str(self.project / "receipts"),
+            "AGENTLINT_HEARTBEAT_DIR": str(self.project / "heartbeat"),
         }
+        self.env.pop("AGENTLINT_SESSION_ID", None)
+        self.env.pop("AGENTLINT_AGENT_ID", None)
         # Native Claude fixtures must not inherit the test runner's host identity.
         for platform in ("KIMI", "GROK", "GEMINI", "CODEX", "CONTINUE", "CURSOR"):
             for suffix in ("SESSION_ID", "PROJECT_DIR"):
@@ -171,6 +175,8 @@ class HookTests(unittest.TestCase):
         self.hook("PermissionRequest", payload, passive=True)
         first = self.hook("SessionStart", {"session_id": "dedup-session"})
         self.assertIn("awaiting_approval", first)
+        self.assertIn("Observation only", first)
+        self.assertNotIn("permissionDecision", first)
         self.hook("PermissionRequest", payload, passive=True)
         repeated = self.hook("SessionStart", {"session_id": "dedup-session"})
         self.assertNotIn("awaiting_approval", repeated)
@@ -179,6 +185,46 @@ class HookTests(unittest.TestCase):
         observed = self.hook("PostToolUse", completed, passive=True)
         self.assertIn("completed", checked)
         self.assertNotIn("completed", observed)
+
+    def test_android_runner_and_parallel_agent_drift(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [universal]\nrules:\n  drift-detector:\n    threshold: 1\n"
+        )
+        origin = {
+            "session_id": "shared",
+            "agent_id": "author",
+            "cwd": str(self.project),
+        }
+        for name in ("one.swift", "two.swift"):
+            path = self.project / name
+            path.write_text("let value = 1")
+            self.hook(
+                "PostToolUse",
+                {**origin, "tool_name": "Edit", "tool_input": {"file_path": str(path)}},
+            )
+        shell = {**origin, "tool_name": "Bash"}
+        self.hook(
+            "PostToolUse",
+            {
+                **shell,
+                "tool_input": {"command": "adb shell am instrument -w example/Runner"},
+                "tool_response": {"exit_code": 0, "stdout": "FAILURES!!!"},
+            },
+        )
+        self.assertFalse(list((self.project / "receipts").glob("*.json")))
+        tests = {
+            **shell,
+            "tool_input": {"command": "swift test"},
+            "tool_response": {"exit_code": 0},
+        }
+        self.hook("PostToolUse", {**tests, "agent_id": "sibling"})
+        commit = {**shell, "tool_input": {"command": "git commit -m change"}}
+        warning = self.hook("PreToolUse", commit)
+        self.assertIn("drift-detector", warning)
+        self.assertIn("Agent=author", warning)
+        self.assertIn("failed", warning)
+        self.hook("PostToolUse", tests)
+        self.assertNotIn("drift-detector", self.hook("PreToolUse", commit))
 
     def test_approval_wait_resume_and_failure_are_passive(self):
         payload = {
