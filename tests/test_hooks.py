@@ -117,6 +117,27 @@ class HookTests(unittest.TestCase):
             json.loads(output)["hookSpecificOutput"]["permissionDecision"], "deny"
         )
 
+    def test_shell_reads_and_writes_stay_separate_across_commands(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal, security]\n")
+        for command in [
+            "sed -n '1p' README.md; wc -l example/.env",
+            "sed -n '1p' README.md; grep -n -i abc docs/README.md | head; ls docs/{a,b}",
+        ]:
+            with self.subTest(command=command):
+                payload = {
+                    "session_id": "shell",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                }
+                self.assertNotIn("deny", self.hook("PreToolUse", payload))
+                payload["tool_input"]["command"] = command + "; sed -i 's/a/b/' example/.env"
+                output = self.hook("PreToolUse", payload)
+                self.assertEqual(
+                    json.loads(output)["hookSpecificOutput"]["permissionDecision"], "deny"
+                )
+                self.assertIn("no-env-commit", output)
+                self.assertIn("no-bash-file-write", output)
+
     def test_plugin_installation_path_with_spaces_keeps_policy_enforced(self):
         plugin = self.project / "plugin with spaces"
         shutil.copytree(ROOT / "bin", plugin / "bin")
@@ -176,6 +197,8 @@ class HookTests(unittest.TestCase):
         first = self.hook("SessionStart", {"session_id": "dedup-session"})
         self.assertIn("awaiting_approval", first)
         self.assertIn("Observation only", first)
+        self.assertIn("observed earlier", first)
+        self.assertIn("only if the host", first)
         self.assertNotIn("permissionDecision", first)
         self.hook("PermissionRequest", payload, passive=True)
         repeated = self.hook("SessionStart", {"session_id": "dedup-session"})
@@ -184,7 +207,36 @@ class HookTests(unittest.TestCase):
         checked = self.hook("PostToolUse", completed)
         observed = self.hook("PostToolUse", completed, passive=True)
         self.assertIn("completed", checked)
+        self.assertIn("no approval click needed", checked)
+        self.assertNotIn("live state unconfirmed", checked)
         self.assertNotIn("completed", observed)
+
+    def test_native_evidence_explains_inconclusive_runs(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal]\n")
+        for command, output in (
+            ("./gradlew test", "> Task :app:test FROM-CACHE"),
+            ("adb shell am instrument -w example/Runner", "device offline"),
+        ):
+            self.hook(
+                "PostToolUse",
+                {
+                    "session_id": "reports",
+                    "agent_id": "child",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                    "tool_response": {"exit_code": 0, "stdout": output},
+                },
+            )
+        evidence = subprocess.run(
+            ["agentlint", "evidence", "--session-id", "reports", "--json"],
+            check=True, capture_output=True, text=True, env=self.env,
+        )
+        data = json.loads(evidence.stdout)
+        self.assertEqual(data["session_test_runs"], dict(passed=0, failed=0, skipped=1, unknown=1))
+        self.assertEqual(data["session_test_reasons"]["skipped"], {"Gradle test task FROM-CACHE": 1})
+        self.assertIn("instrumentation summary", evidence.stdout)
+        self.assertNotIn("device offline", evidence.stdout)
+        self.assertEqual(data["receipts"], [])
 
     def test_android_runner_and_parallel_agent_drift(self):
         (self.project / "agentlint.yml").write_text(
