@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.13.0 (2026-12-24) — Git snapshots and test evidence
+
+Use with AgentLint 2.13.0 or newer. Update the Python package separately and restart Claude Code when safe, without interrupting an existing approval.
+
+- Packaged hooks use native session and agent identity for worktree-specific drift reminders and report-backed Android results.
+- Approval observations remain passive and correlate with tool completion. The resolver, hook permissions and workflow pins are unchanged.
+- Core adds `agentlint ci --staged`, snapshot-based PR comparisons, per-project CI commands, expanded runner detection and separate test outcomes. Use `agentlint status --diagnostics --session-id SESSION` for complete path lists.
+
+---
+
 ## v2.12.0 (2026-11-07) — Precise Feedback and Scoped Authorization
 
 - Requires AgentLint 2.12.0 or newer for conversation-scoped approval notice
