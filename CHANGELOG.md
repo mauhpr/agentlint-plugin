@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.14.0 (2026-12-24) — Python analysis and CI findings
+
+Use with AgentLint 2.14.0 or newer. Update the Python engine separately from the plugin.
+
+- The packaged hooks identify incomplete Python checks and point async findings to the function definition. Parsing diagnostics remain advisory.
+- Size checks recognize Kotlin, Swift and Java test names. Production files continue to use their configured limits.
+- Core CI lists new findings first. Use `--show-existing` for unchanged advisory findings or `--format json` for all findings and analysis diagnostics.
+- Hook registrations, permissions and binary resolution are unchanged.
+
 ## v2.13.1 (2026-12-24) — Checker inputs and approval history
 
 Use with AgentLint 2.13.1 or newer. Upgrade the Python engine separately.
