@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.16.0 (2026-12-24) — Project evidence and clearer review prompts
+
+Use with AgentLint 2.16.0 or newer. Update the Python engine separately.
+
+- Packaged hooks allow read-only AWK comparisons and stderr diagnostics while continuing to deny file redirects.
+- Denials identify the engine version, adapter and decision ID. A local synthetic replay example is available through the engine's diagnostic options.
+- A successful test in one configured project leaves other projects' reminders intact. Use `evidence.suites` to declare a command that covers multiple projects.
+- Both size rules keep their filename defaults. Set `rules.exempt_native_test_roots: true` to include Swift test targets and Android test source sets in the exemption.
+- Hook registrations, permissions and binary resolution are unchanged.
+
 ## v2.15.0 (2026-12-24) — Python and pack checks
 
 Use with AgentLint 2.15.0 or newer. Update the Python engine separately.

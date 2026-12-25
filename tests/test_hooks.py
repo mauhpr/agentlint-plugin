@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
+VERSION = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())["version"]
 
 
 class HookTests(unittest.TestCase):
@@ -258,6 +259,140 @@ class HookTests(unittest.TestCase):
                 self.assertIn("no-env-commit", output)
                 self.assertIn("no-bash-file-write", output)
 
+    def test_shell_reads_and_stderr_keep_real_writes_blocked(self):
+        # Keep the same session to catch retries that wrongly lower severity.
+        for command, denied in (
+            ("sed -n '1,12p' example.txt", False),
+            ("sed -n '1,12p' example.txt; rg -i 'sample' example.txt", False),
+            ("sed -n '1,12p' example.txt\nrg -i 'sample' example.txt", False),
+            ("sed -n '1,12p' example.txt | grep -i 'sample'", False),
+            (
+                "sed -n '1,125p' README.md; rg -n -i 'x|y' docs/index.md; cat src/{cli,runner}.py; head -14 output.log",
+                False,
+            ),
+            ("sed -i 's/a/b/' example.txt", True),
+            ('export TEST_APP_API_KEY="${APP_API_KEY}"', False),
+            ('env APP_API_KEY="$auth" pytest -q', False),
+            ("awk 'NR > 1 {print $1}' report.tsv", False),
+            ("awk '{if ($1 > 3) print $2}' report.tsv", False),
+            ("awk '($1-last)>0.34 {print last,$1}{last=$1}' frames.tsv", False),
+            ("echo 'bad input' >&2; exit 1", False),
+            ('if [ -L "$DIR" ]; then echo "bad directory" >&2; exit 1; fi;', False),
+            ("awk '{print $1 > \"out.txt\"}' report.tsv", True),
+            ("awk 'NR > 1 {print $1}' report.tsv >> out.txt", True),
+            ("echo 'bad input' >&2; printf data > out.txt", True),
+            ("echo 'bad input' >&2 >| out.txt", True),
+        ):
+            with self.subTest(command=command):
+                reply = self.hook(
+                    "PreToolUse",
+                    {
+                        "session_id": "diagnostics",
+                        "tool_name": "Bash",
+                        "tool_input": {"command": command},
+                    },
+                )
+                decision = json.loads(reply or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(decision.get("permissionDecision") == "deny", denied)
+                self.assertEqual("no-bash-file-write" in reply, denied)
+                if denied:
+                    reason = decision["permissionDecisionReason"]
+                    self.assertIn(f"AgentLint {VERSION} · claude", reason)
+                    self.assertRegex(reason, r"decision [0-9a-f]{12}")
+        self.assertFalse((self.project / "out.txt").exists())
+
+    def test_native_test_roots_are_opt_in(self):
+        for enabled in (False, True):
+            settings = "rules:\n  exempt_native_test_roots: true\n" if enabled else ""
+            (self.project / "agentlint.yml").write_text("packs: [quality]\n" + settings)
+            for name in (
+                "AppTests/Server.swift",
+                "src/androidTest/java/Helper.kt",
+                "src/main/java/Helper.kt",
+            ):
+                with self.subTest(enabled=enabled, name=name):
+                    path = self.project / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("// sample\n" * 501)
+                    reply = self.hook(
+                        "PostToolUse",
+                        {
+                            "session_id": f"size-{enabled}-{name}",
+                            "cwd": str(self.project),
+                            "tool_name": "Write",
+                            "tool_input": {
+                                "file_path": str(path),
+                                "content": path.read_text(),
+                            },
+                        },
+                    )
+                    for rule in ("max-file-size", "no-large-diff"):
+                        self.assertEqual(
+                            rule in reply, not enabled or name.startswith("src/main/")
+                        )
+
+    def test_docs_test_cannot_verify_api_changes(self):
+        api = "uv run --directory api --locked pytest -q"
+        (self.project / "agentlint.yml").write_text(
+            "packs: [universal]\nprojects:\n  api/: {}\n  docs/design/: {}\n"
+            "rules:\n  drift-detector:\n    threshold: 0\n"
+            f"evidence:\n  suites:\n    - command: {api}\n      projects: [api]\n"
+        )
+        for cmd in (
+            ["init", "-q"],
+            [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "base",
+            ],
+        ):
+            subprocess.run(["git", *cmd], cwd=self.project, env=self.env, check=True)
+        (self.project / "docs/design").mkdir(parents=True)
+        path = self.project / "api/app.py"
+        path.parent.mkdir()
+        path.write_text("value = 1\n")
+        base = {
+            "session_id": "components",
+            "agent_id": "worker",
+            "cwd": str(self.project),
+        }
+        self.hook(
+            "PostToolUse",
+            {**base, "tool_name": "Edit", "tool_input": {"file_path": str(path)}},
+        )
+        shell = {**base, "tool_name": "Bash"}
+        commit = {**shell, "tool_input": {"command": "git commit -m change"}}
+        for command, expected in (
+            ("npm --prefix docs/design test", True),
+            (api, False),
+        ):
+            event = {**shell, "tool_input": {"command": command}}
+            self.hook("PreToolUse", event)
+            self.hook("PostToolUse", {**event, "tool_response": {"exit_code": 0}})
+            warning = self.hook("PreToolUse", commit)
+            self.assertEqual("drift-detector" in warning, expected)
+            if expected:
+                self.assertIn("Unverified projects: api", warning)
+                self.assertIn(api, warning)
+        result = subprocess.run(
+            ["agentlint", "evidence", "--session-id", "components", "--json"],
+            cwd=self.project,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        projects = {
+            v["project"]: v for v in json.loads(result.stdout)["project_verification"]
+        }
+        self.assertEqual(projects["api"]["status"], "verified")
+        self.assertEqual(projects["api"]["verified_run"]["capture"], "start-and-completion")
+
     def test_plugin_installation_path_with_spaces_keeps_policy_enforced(self):
         plugin = self.project / "plugin with spaces"
         shutil.copytree(ROOT / "bin", plugin / "bin")
@@ -352,7 +487,9 @@ class HookTests(unittest.TestCase):
             check=True, capture_output=True, text=True, env=self.env,
         )
         data = json.loads(evidence.stdout)
-        self.assertEqual(data["session_test_runs"], dict(passed=0, failed=0, skipped=1, unknown=1))
+        self.assertEqual(
+            data["session_test_runs"], {"passed": 0, "failed": 0, "skipped": 1, "unknown": 1}
+        )
         self.assertEqual(data["session_test_reasons"]["skipped"], {"Gradle test task FROM-CACHE": 1})
         self.assertIn("instrumentation summary", evidence.stdout)
         self.assertNotIn("device offline", evidence.stdout)
