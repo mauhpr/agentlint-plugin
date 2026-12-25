@@ -68,19 +68,21 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.14.0** plugin release, use AgentLint 2.14.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.14.1** plugin release, use AgentLint 2.14.1 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.14.0` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.14.1` selects that interpreter.
 
-Core 2.14.0 uses Python syntax to recognize asynchronous work, FastAPI callbacks
-and interface stubs. Both size checks recognize native test filenames. CI puts
-new findings first and keeps errors visible. Use `--show-existing` to expand
-unchanged advisories or `--format json` for all findings and incomplete checks.
+Core 2.14.1 checks deterministic edits against the same proposed file as writes.
+Directory-specific packs apply only in their configured scope. When the exact edit
+is unclear, the hook reports that file checks are pending and verifies the result
+after the tool runs. CI keeps all errors, fails on invalid policy and requires
+error-level external commands to finish by default. Use `--require-complete`
+to require all analysis or `--format json` for findings and incomplete checks.
 
 CI identifies each external check's input and accepts `{file.snapshot}` for
 checks that need staged or committed bytes. Use
