@@ -68,16 +68,31 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.15.0** plugin release, use AgentLint 2.15.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.16.0** plugin release, use AgentLint 2.16.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.15.0` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.16.0` selects that interpreter.
 
-Core 2.15.0 uses Python syntax for bare handlers, wildcard imports and SQL
+Core 2.16.0 scopes test reminders to configured projects. Declare exact
+repository-root commands under `evidence.suites` for shared modules or
+multi-project suites. Use `agentlint evidence --session-id SESSION` to see
+which changes still need tests. A command with unknown scope preserves the
+reminder. The plugin never runs suggested tests automatically.
+
+Denials show the running engine version, adapter and a decision ID. For a
+local synthetic example, add `--replay-sample` to the engine's
+`check --diagnostic-bundle PATH` command. The packaged hooks leave this off.
+
+Read-only AWK comparisons and stderr diagnostics are allowed. Redirects to
+maintained files still trigger the write guard. The two size rules keep
+their filename defaults. Opt in to Swift and Android test directories with
+`rules.exempt_native_test_roots: true` in the engine configuration.
+
+The engine uses Python syntax for bare handlers, wildcard imports and SQL
 interpolation. The guard check shows the original line and the enclosing
 scope of a removed Python guard. Per-rule settings take precedence over
 global defaults.
