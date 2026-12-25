@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.14.1 (2026-12-24) — Consistent native edits and scoped packs
+
+Use with AgentLint 2.14.1 or newer. Update the Python engine separately.
+
+- The same policy now applies to native writes and deterministic edits inside subprojects. Ambiguous replacements get a follow-up check on completion.
+- The plugin tests exercise both a scoped denial and an allowed sibling directory through the packaged hook.
+- Core CI reports incomplete scans and requires completion of error-level external commands by default. No hook registration or resolver changes are needed.
+
 ## v2.14.0 (2026-12-24) — Python analysis and CI findings
 
 Use with AgentLint 2.14.0 or newer. Update the Python engine separately from the plugin.

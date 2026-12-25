@@ -117,6 +117,33 @@ class HookTests(unittest.TestCase):
             json.loads(output)["hookSpecificOutput"]["permissionDecision"], "deny"
         )
 
+    def test_same_edit_and_write_respect_scoped_packs(self):
+        (self.project / "agentlint.yml").write_text(
+            "severity: strict\npacks: [universal]\nprojects:\n  api/:\n    packs: [python]\n"
+        )
+        before = "from lib import Item\n"
+        after = "from lib import *\n"
+        for folder in ("api", "api-docs"):
+            directory = self.project / folder
+            directory.mkdir()
+            path = directory / "module.py"
+            path.write_text(before)
+            for tool, values in (
+                ("Write", {"content": after}),
+                ("Edit", {"old_string": "Item", "new_string": "*"}),
+            ):
+                with self.subTest(folder=folder, tool=tool):
+                    output = self.hook("PreToolUse", {
+                        "session_id": f"scoped-{tool}",
+                        "cwd": str(self.project),
+                        "tool_name": tool,
+                        "tool_input": {"file_path": str(path), **values},
+                    })
+                    decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                    self.assertEqual(decision.get("permissionDecision") == "deny", folder == "api")
+                    self.assertEqual("[no-wildcard-import]" in output, folder == "api")
+                    self.assertEqual(path.read_text(), before)
+
     def test_async_findings_and_incomplete_analysis_reach_the_post_hook(self):
         (self.project / "agentlint.yml").write_text("packs: [python, quality]\n")
         path = self.project / "service.py"
