@@ -171,6 +171,31 @@ class HookTests(unittest.TestCase):
                     self.assertEqual(decision.get("permissionDecision") == "deny", not quoted)
                     self.assertEqual(f"[{rule_id}]" in output, not quoted)
 
+    def test_update_message_and_interpolated_sql_on_write_and_edit(self):
+        (self.project / "agentlint.yml").write_text("packs: [python]\n")
+        path = self.project / "check.py"
+        before = 'message = "Refresh the catalog"\n'
+        path.write_text(before)
+        for denied, source in (
+            (False, 'raise SystemExit("Update the catalog first.\\n" + "\\n".join(errors))\n'),
+            (True, 'cursor.execute(f"UPDATE {table} SET stock = {count}")\n'),
+        ):
+            for tool, changes in (
+                ("Write", {"content": source}),
+                ("Edit", {"old_string": before, "new_string": source}),
+            ):
+                with self.subTest(denied=denied, tool=tool):
+                    output = self.hook("PreToolUse", {
+                        "session_id": f"update-{tool}-{denied}",
+                        "cwd": str(self.project),
+                        "tool_name": tool,
+                        "tool_input": {"file_path": str(path), **changes},
+                    })
+                    decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                    self.assertEqual(decision.get("permissionDecision") == "deny", denied)
+                    self.assertEqual("[no-sql-injection]" in output, denied)
+                    self.assertEqual(path.read_text(), before)
+
     def test_another_function_cannot_cover_a_removed_guard(self):
         (self.project / "agentlint.yml").write_text("severity: strict\npacks: [quality]\n")
         path = self.project / "app.py"

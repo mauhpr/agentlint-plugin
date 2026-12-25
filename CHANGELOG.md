@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.16.1 (2026-12-25) — Python message and query checks
+
+Use with AgentLint 2.16.1 or newer. Update the Python engine separately.
+
+- The packaged Claude hooks accept ordinary Python messages beginning with “Update” and still deny interpolated SQL. Regression tests cover both Write and Edit.
+- Hook registrations, permissions and binary resolution are unchanged.
+
 ## v2.16.0 (2026-12-24) — Project evidence and clearer review prompts
 
 Use with AgentLint 2.16.0 or newer. Update the Python engine separately.
