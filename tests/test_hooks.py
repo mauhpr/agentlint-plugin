@@ -144,6 +144,54 @@ class HookTests(unittest.TestCase):
                     self.assertEqual("[no-wildcard-import]" in output, folder == "api")
                     self.assertEqual(path.read_text(), before)
 
+    def test_python_syntax_and_project_options(self):
+        (self.project / "agentlint.yml").write_text(
+            "severity: strict\npacks: [python]\nrules:\n"
+            "  no-bare-except:\n    allow_reraise: false\n"
+        )
+        path = self.project / "app.py"
+        for rule_id, source in (
+            ("no-bare-except", "try: f()\nexcept: raise\n"),
+            ("no-wildcard-import", "from .module import *\n"),
+            ("no-sql-injection", 'query = f"SELECT {column}"\n'),
+        ):
+            for quoted in (True, False):
+                with self.subTest(rule=rule_id, quoted=quoted):
+                    output = self.hook("PreToolUse", {
+                        "session_id": f"syntax-{rule_id}-{quoted}",
+                        "cwd": str(self.project),
+                        "tool_name": "Write",
+                        "tool_input": {
+                            "file_path": str(path),
+                            "content": '"""\n' + source + '"""\n' if quoted else source,
+                        },
+                    })
+                    decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                    self.assertEqual(decision.get("permissionDecision") == "deny", not quoted)
+                    self.assertEqual(f"[{rule_id}]" in output, not quoted)
+
+    def test_another_function_cannot_cover_a_removed_guard(self):
+        (self.project / "agentlint.yml").write_text("severity: strict\npacks: [quality]\n")
+        path = self.project / "app.py"
+        first = "def first(x):\n    if x is None: return\n    use(x)\n"
+        before = first + first.replace("first", "second")
+        path.write_text(before)
+        output = self.hook("PreToolUse", {
+            "session_id": "guard",
+            "cwd": str(self.project),
+            "tool_name": "Edit",
+            "tool_input": {
+                "file_path": str(path),
+                "old_string": first,
+                "new_string": "def first(x):\n    use(x)\n",
+            },
+        })
+        self.assertEqual(json.loads(output)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("[no-error-handling-removal]", output)
+        self.assertIn("removed or relocated in first", output)
+        self.assertNotIn("removed or relocated in second", output)
+        self.assertEqual(path.read_text(), before)
+
     def test_async_findings_and_incomplete_analysis_reach_the_post_hook(self):
         (self.project / "agentlint.yml").write_text("packs: [python, quality]\n")
         path = self.project / "service.py"

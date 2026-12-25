@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.15.0 (2026-12-24) — Python and pack checks
+
+Use with AgentLint 2.15.0 or newer. Update the Python engine separately.
+
+- Packaged hook tests now distinguish Python examples in strings from actual bare handlers, wildcard imports and dynamic SQL.
+- Tests verify per-rule settings and the exact guard lost when another function keeps an identical guard.
+- Hook registrations, resolver behavior and permissions are unchanged.
+
 ## v2.14.1 (2026-12-24) — Consistent native edits and scoped packs
 
 Use with AgentLint 2.14.1 or newer. Update the Python engine separately.
