@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.16.1 (2026-12-26) — Shell, test evidence and Python checks
+
+Use with AgentLint 2.16.1 or newer. Update the Python engine separately.
+
+- The packaged Claude hooks accept ordinary Python messages beginning with “Update” and still deny interpolated SQL. Regression tests cover both Write and Edit.
+- Quoted pipeline patterns, read-only Python heredocs and complete credential lookups pass the hook checks. The tests also cover literal credentials and actual file writes.
+- Tests can display a log tail while returning the runner's saved exit status. A masked or unknown result preserves the reminder.
+- Syntax diagnostics report nearby Python requirements. File creation warnings distinguish the session total from activity in this worktree and project.
+- Hook registrations, permissions and binary resolution are unchanged.
+
 ## v2.16.0 (2026-12-24) — Project evidence and clearer review prompts
 
 Use with AgentLint 2.16.0 or newer. Update the Python engine separately.
