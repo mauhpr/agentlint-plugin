@@ -81,6 +81,17 @@ Core 2.16.1 checks Python expressions and SQL clauses before flagging a
 message beginning with “Update”. Both Write and Edit keep blocking unsafe
 interpolation in database calls.
 
+With 2.16.1 the shell checks recognize quoted search patterns, read-only
+Python heredocs and complete runtime credential lookups. File redirects and
+embedded credentials still receive independent checks. A test script can
+save `rc=$?` immediately, display the log with `tail` and finish with
+`exit "$rc"`. An unchecked pipeline cannot prove a pass.
+
+Syntax errors can include the nearest project's Python requirement and
+a suggested retry. For sessions spanning worktrees, run
+`agentlint status --diagnostics --json` to see the overall file count and
+the projects contributing files in this worktree.
+
 Core 2.16.0 scopes test reminders to configured projects. Declare exact
 repository-root commands under `evidence.suites` for shared modules or
 multi-project suites. Use `agentlint evidence --session-id SESSION` to see

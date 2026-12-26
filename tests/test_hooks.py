@@ -326,6 +326,73 @@ class HookTests(unittest.TestCase):
                     self.assertRegex(reason, r"decision [0-9a-f]{12}")
         self.assertFalse((self.project / "out.txt").exists())
 
+    def test_runtime_inputs_and_real_writes_through_packaged_hook(self):
+        field = "SERVICE_API_KEY"
+        sample = "example-value-42978"
+        read = "cat \"$input\" | grep -E '^[0-9]+ => [0-9]+$' | awk '{print $3}'"
+        python = "python3 -I - <<'PY'\n{}\nPY"
+        for command, reason in (
+            (f'env {field}="$LOCAL_TEST_KEY" pytest', None),
+            (f'export {field}="$(cat /tmp/local-test-key)"', None),
+            (f'{field}="$(echo {sample})" pytest', "no-secrets"),
+            (field + '="${MISSING:-' + sample + '}" pytest', "no-secrets"),
+            (read, None),
+            (read + " > result.txt", "shell output redirect"),
+            (python.format("print(len(open('data').read()))"), None),
+            (python.format("open(path, mode)"), "Cannot classify Python operation"),
+            (python.format("open(path, 'w')"), "Confirmed Python file write"),
+        ):
+            with self.subTest(command=command):
+                output = self.hook("PreToolUse", {
+                    "session_id": "inputs",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                })
+                self.assertNotIn(sample, output)
+                decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(decision.get("permissionDecision") == "deny", bool(reason))
+                if reason:
+                    self.assertIn(reason, decision["permissionDecisionReason"])
+
+    def test_saved_test_status_reaches_receipts(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal]\n")
+        saved = ' > run.log 2>&1; rc=$?; tail -n 5 run.log; exit "$rc"'
+        for command, result in (
+            ("npm --prefix docs/design test" + saved, 0),
+            ("xcodebuild -scheme Demo test -only-testing:DemoTests/Unit" + saved, 0),
+            ("pytest" + saved, 7),
+            ("pytest | tail -n 5", 0),
+        ):
+            self.hook("PostToolUse", {
+                "session_id": "logs",
+                "tool_name": "Bash",
+                "tool_input": {"command": command},
+                "tool_response": {"exit_code": result},
+            })
+        data = json.loads(subprocess.check_output(
+            ["agentlint", "evidence", "--session-id", "logs", "--json"], text=True, env=self.env
+        ))
+        self.assertEqual(data["session_test_runs"], {"passed": 2, "failed": 1, "skipped": 0, "unknown": 1})
+        self.assertEqual(len(data["receipts"]), 2)
+        self.assertNotIn("exit ", json.dumps(data["receipts"]))
+
+    def test_incomplete_analysis_reports_nearest_python_requirement(self):
+        (self.project / "agentlint.yml").write_text("packs: [python]\n")
+        folder = self.project / "backend"
+        folder.mkdir()
+        (folder / "pyproject.toml").write_text('[project]\nrequires-python = ">=3.14,<3.15"\n')
+        path = folder / "module.py"
+        path.write_text("def unfinished(private_source\n")
+        result = self.hook("PostToolUse", {
+            "session_id": "grammar",
+            "tool_name": "Edit",
+            "tool_input": {"file_path": str(path)},
+        })
+        self.assertIn("SyntaxError", result)
+        self.assertIn("backend/pyproject.toml", result)
+        self.assertIn(">=3.14,<3.15", result)
+        self.assertNotIn("private_source", result)
+
     def test_native_test_roots_are_opt_in(self):
         for enabled in (False, True):
             settings = "rules:\n  exempt_native_test_roots: true\n" if enabled else ""
