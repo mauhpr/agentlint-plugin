@@ -263,6 +263,55 @@ class HookTests(unittest.TestCase):
                 for rule in ("max-file-size", "no-large-diff"):
                     self.assertEqual(rule in output, name == "Production.swift")
 
+    def test_module_write_distinguishes_retained_and_removed_handlers(self):
+        (self.project / "agentlint.yml").write_text("packs: [quality]\n")
+        original = "function load() {\n  try { return read() }\n  catch (e) { return null }\n}\n"
+        for ext in ("mjs", "cjs", "mts", "cts"):
+            path = self.project / f"load.{ext}"
+            path.write_text(original)
+            for content, removed in (
+                (original.replace("null", "false"), False),
+                ("function load() {\n  return read()\n}\n", True),
+            ):
+                with self.subTest(ext=ext, removed=removed):
+                    output = self.hook(
+                        "PreToolUse",
+                        {
+                            "session_id": f"{ext}-{removed}",
+                            "cwd": str(self.project),
+                            "tool_name": "Write",
+                            "tool_input": {"file_path": str(path), "content": content},
+                        },
+                    )
+                    self.assertEqual("no-error-handling-removal" in output, removed, output)
+
+    def test_module_sizes_and_static_imports_on_completion(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [quality]\nrules:\n  no-dead-imports:\n    grace_period: false\n"
+        )
+        for ext in ("mjs", "cjs", "mts", "cts"):
+            binding = (
+                "const { read } = require('./lib')"
+                if ext in ("cjs", "cts")
+                else "import { read } from './lib.js'"
+            )
+            for warn in (False, True):
+                with self.subTest(ext=ext, warn=warn):
+                    path = self.project / (f"large.{ext}" if warn else f"small.{ext}")
+                    body = "work()\n" * 200 if warn else "read()\n" * 199
+                    path.write_text(binding + "\n" + body)
+                    output = self.hook(
+                        "PostToolUse",
+                        {
+                            "session_id": f"{ext}-{warn}",
+                            "cwd": str(self.project),
+                            "tool_name": "Write",
+                            "tool_input": {"file_path": str(path), "content": path.read_text()},
+                        },
+                    )
+                    for rule in ("no-large-diff", "no-dead-imports"):
+                        self.assertEqual(rule in output, warn, output)
+
     def test_shell_reads_and_writes_stay_separate_across_commands(self):
         (self.project / "agentlint.yml").write_text("packs: [universal, security]\n")
         for command in [
