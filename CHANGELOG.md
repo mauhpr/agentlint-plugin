@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.16.2 (2026-12-26) — JavaScript and TypeScript modules
+
+Use with AgentLint 2.16.2 or newer. Update the Python engine separately.
+
+- The quality pack recognizes removed handlers, large changes and unused static bindings in `.mjs`, `.cjs`, `.mts` and `.cts` files.
+- Packaged hook tests cover retained handlers, used ES and CommonJS bindings and changes on both sides of the 200-line limit.
+- Core CI can show completed checks by suffix, ungrouped paths and the largest changes between explicit PR boundaries.
+- Hook registrations, permissions and binary resolution are unchanged.
+
 ## v2.16.1 (2026-12-26) — Shell, test evidence and Python checks
 
 Use with AgentLint 2.16.1 or newer. Update the Python engine separately.
