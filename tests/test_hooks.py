@@ -263,6 +263,85 @@ class HookTests(unittest.TestCase):
                 for rule in ("max-file-size", "no-large-diff"):
                     self.assertEqual(rule in output, name == "Production.swift")
 
+    def test_module_write_distinguishes_retained_and_removed_handlers(self):
+        (self.project / "agentlint.yml").write_text("packs: [quality]\n")
+        original = "function load() {\n  try { return read() }\n  catch (e) { return null }\n}\n"
+        for ext in ("mjs", "cjs", "mts", "cts"):
+            path = self.project / f"load.{ext}"
+            path.write_text(original)
+            for content, removed in (
+                (original.replace("null", "false"), False),
+                ("function load() {\n  return read()\n}\n", True),
+            ):
+                with self.subTest(ext=ext, removed=removed):
+                    output = self.hook(
+                        "PreToolUse",
+                        {
+                            "session_id": f"{ext}-{removed}",
+                            "cwd": str(self.project),
+                            "tool_name": "Write",
+                            "tool_input": {"file_path": str(path), "content": content},
+                        },
+                    )
+                    self.assertEqual("no-error-handling-removal" in output, removed, output)
+
+    def test_strict_edits_require_protection_at_the_original_site(self):
+        (self.project / "agentlint.yml").write_text("severity: strict\npacks: [quality]\n")
+        guarded = "function load(){ try { return read() } catch { return 0 } }\n"
+        plain = "function load(){ return read() }\n"
+        other = "// try { example() } catch {}\n" + guarded.replace("load", "other")
+        original = "try:\n    amount = read()\nexcept OSError:\n    amount = 0\nshow()\n"
+        moved = "amount = read()\ntry:\n    show()\nexcept OSError:\n    pass\n"
+        for name, before, after, denied in (
+            ("load.mjs", guarded + other, plain + other, True),
+            ("load.tsx", plain + other, plain + other.split("\n", 1)[1], False),
+            ("load.py", original, moved, True),
+            ("load.py", original, original.replace("read()", "int(read())"), False),
+        ):
+            with self.subTest(name=name, denied=denied):
+                path = self.project / name
+                path.write_text(before)
+                output = self.hook("PreToolUse", {
+                    "session_id": f"protected-{name}-{denied}",
+                    "cwd": str(self.project),
+                    "tool_name": "Edit",
+                    "tool_input": {
+                        "file_path": str(path),
+                        "old_string": before,
+                        "new_string": after,
+                    },
+                })
+                self.assertEqual("[no-error-handling-removal]" in output, denied, output)
+                self.assertEqual("deny" in output, denied, output)
+                self.assertEqual(path.read_text(), before)
+
+    def test_module_sizes_and_static_imports_on_completion(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [quality]\nrules:\n  no-dead-imports:\n    grace_period: false\n"
+        )
+        for ext in ("mjs", "cjs", "mts", "cts"):
+            binding = (
+                "const { read } = require('./lib')"
+                if ext in ("cjs", "cts")
+                else "import { read } from './lib.js'"
+            )
+            for warn in (False, True):
+                with self.subTest(ext=ext, warn=warn):
+                    path = self.project / (f"large.{ext}" if warn else f"small.{ext}")
+                    body = "work()\n" * 200 if warn else "read()\n" * 199
+                    path.write_text(binding + "\n" + body)
+                    output = self.hook(
+                        "PostToolUse",
+                        {
+                            "session_id": f"{ext}-{warn}",
+                            "cwd": str(self.project),
+                            "tool_name": "Write",
+                            "tool_input": {"file_path": str(path), "content": path.read_text()},
+                        },
+                    )
+                    for rule in ("no-large-diff", "no-dead-imports"):
+                        self.assertEqual(rule in output, warn, output)
+
     def test_shell_reads_and_writes_stay_separate_across_commands(self):
         (self.project / "agentlint.yml").write_text("packs: [universal, security]\n")
         for command in [
@@ -287,6 +366,11 @@ class HookTests(unittest.TestCase):
     def test_shell_reads_and_stderr_keep_real_writes_blocked(self):
         # Keep the same session to catch retries that wrongly lower severity.
         for command, denied in (
+            ("rg -n '^cp ' input.txt", False),
+            ("rg -n 'before|^cp |after' input.txt", False),
+            (r"rg -n '^trap|^cp |^\s*(if|source|exec|command)|server|^#' input.txt", False),
+            ("rg -n '^cp ' input.txt; cp source.txt destination.txt", True),
+            ("rg -n '^cp ' input.txt > output.txt", True),
             ("sed -n '1,12p' example.txt", False),
             ("sed -n '1,12p' example.txt; rg -i 'sample' example.txt", False),
             ("sed -n '1,12p' example.txt\nrg -i 'sample' example.txt", False),
@@ -557,6 +641,26 @@ class HookTests(unittest.TestCase):
         self.assertIn("no approval click needed", checked)
         self.assertNotIn("live state unconfirmed", checked)
         self.assertNotIn("completed", observed)
+
+    def test_post_tool_return_does_not_repeat_prompt_guidance(self):
+        for response in ({"status": "unknown"}, {"session_id": 852}):
+            with self.subTest(response=response):
+                session = "stream" if "session_id" in response else "return-without-exit"
+                payload = {
+                    "session_id": session,
+                    "tool_use_id": "call",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "git status"},
+                }
+                self.hook("PermissionRequest", payload, passive=True)
+                first = self.hook("SessionStart", {"session_id": session})
+                self.assertIn("only if the host", first)
+                returned = {**payload, "tool_response": response}
+                update = self.hook("PostToolUse", returned)
+                self.assertNotIn("click", update)
+                self.assertNotIn("completed", update)
+                self.assertEqual("still running" in update, session == "stream")
+                self.assertNotIn("approval", self.hook("PostToolUse", returned, passive=True))
 
     def test_native_evidence_explains_inconclusive_runs(self):
         (self.project / "agentlint.yml").write_text("packs: [universal]\n")

@@ -68,14 +68,29 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.16.1** plugin release, use AgentLint 2.16.1 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.16.2** plugin release, use AgentLint 2.16.2 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.16.1` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.16.2` selects that interpreter.
+
+With the quality pack enabled, core 2.16.2 checks `.mjs`, `.cjs`, `.mts` and `.cts`
+files for removed handlers, large changes, unused imports and naming conventions.
+The engine installs Tree-sitter and its JavaScript and TypeScript grammars.
+It compares handlers in their enclosing functions and ignores comment examples.
+Python warnings can also show a call's old and new locations when it moves
+outside a `try` block.
+
+The hook keeps exact tool returns in history without repeating the prompt.
+Streaming commands can still be running. Check `agentlint status --history`
+for the last observation and inspect the host for any live approval request.
+
+Use `agentlint ci --staged --rule-coverage` to see which checks ran by suffix.
+For stacked changes, [review scope](https://mauhpr.github.io/agentlint/ci/#compare-an-assembled-stack)
+shows ungrouped paths and can compare explicit PR tips with `--stack-parent REF`.
 
 Core 2.16.1 checks Python expressions and SQL clauses before flagging a
 message beginning with “Update”. Both Write and Edit keep blocking unsafe
