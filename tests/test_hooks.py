@@ -410,6 +410,33 @@ class HookTests(unittest.TestCase):
                     self.assertRegex(reason, r"decision [0-9a-f]{12}")
         self.assertFalse((self.project / "out.txt").exists())
 
+    def test_revision_comparison_and_python_through_packaged_hook(self):
+        read = """python3.14 -I -c 'from pathlib import Path; print(Path("guide.md").read_bytes())'"""
+        write = """python3.14 -I -c 'from pathlib import Path; Path("guide.md").write_text("x")'"""
+        revision = 'test "$(git rev-parse HEAD)" = "fixture"'
+        for command, reason in (
+            (read + "\n" + revision, None),
+            (revision + "\n" + read, None),
+            (revision + " && " + write, "Confirmed Python file write"),
+            (write + "\n" + revision, "Confirmed Python file write"),
+            (read + "\n" + revision + " > output.txt", "shell output redirect"),
+            (read + '\ntest "$(helper private-marker)" = value', "line 2, column 7"),
+        ):
+            with self.subTest(command=command):
+                output = self.hook("PreToolUse", {
+                    "session_id": "comparison",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                })
+                self.assertNotIn("private-marker", output)
+                decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(decision.get("permissionDecision") == "deny", bool(reason))
+                if reason:
+                    self.assertIn("no-bash-file-write", decision["permissionDecisionReason"])
+                    self.assertIn(reason, decision["permissionDecisionReason"])
+        self.assertFalse((self.project / "guide.md").exists())
+        self.assertFalse((self.project / "output.txt").exists())
+
     def test_runtime_inputs_and_real_writes_through_packaged_hook(self):
         field = "SERVICE_API_KEY"
         sample = "example-value-42978"

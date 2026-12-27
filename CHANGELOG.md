@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.16.3 (2026-12-26) — Shell comparisons and Python file checks
+
+Use with AgentLint 2.16.3 or newer. Update the Python engine separately.
+
+- A Python file read can share a shell request with a quoted Git HEAD comparison in either order. The hook still denies Python writes and shell redirects to maintained files.
+- Unsupported command substitutions in shell tests or Python file checks get a line and column without the substitution body.
+- Packaged hook tests cover the combined reads, write denials and diagnostic privacy. Hook registration, permissions and binary resolution are unchanged.
+
 ## v2.16.2 (2026-12-26) — JavaScript and TypeScript modules
 
 Use with AgentLint 2.16.2 or newer. Update the Python engine separately.
