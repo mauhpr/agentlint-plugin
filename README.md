@@ -79,6 +79,15 @@ engine uses a Python version that can parse the project. For Python 3.14 project
 
 With the quality pack enabled, core 2.16.2 checks `.mjs`, `.cjs`, `.mts` and `.cts`
 files for removed handlers, large changes, unused imports and naming conventions.
+The engine installs Tree-sitter and its JavaScript and TypeScript grammars.
+It compares handlers in their enclosing functions and ignores comment examples.
+Python warnings can also show a call's old and new locations when it moves
+outside a `try` block.
+
+The hook keeps exact tool returns in history without repeating the prompt.
+Streaming commands can still be running. Check `agentlint status --history`
+for the last observation and inspect the host for any live approval request.
+
 Use `agentlint ci --staged --rule-coverage` to see which checks ran by suffix.
 For stacked changes, [review scope](https://mauhpr.github.io/agentlint/ci/#compare-an-assembled-stack)
 shows ungrouped paths and can compare explicit PR tips with `--stack-parent REF`.
