@@ -68,14 +68,21 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.16.3** plugin release, use AgentLint 2.16.3 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.16.4** plugin release, use AgentLint 2.16.4 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.16.3` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.16.4` selects that interpreter.
+
+With the quality pack enabled, 2.16.4 warns when an edit empties an active
+Python guard, exception handler or cleanup block. It also checks JavaScript
+and TypeScript `catch` and `finally`, Kotlin `catch` and `finally`, and Swift
+`catch` and `defer`. Review both locations when a handler may have moved.
+The security pack recognizes literal read modes on imported `gzip.open` and
+`tarfile.open`. Writes, archive extraction and unresolved modes still require review.
 
 With the security pack enabled, 2.16.3 checks a literal Python file read and
 `test "$(git rev-parse HEAD)" = "$expected"` independently in the same shell

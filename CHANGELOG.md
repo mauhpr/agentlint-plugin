@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.16.4 (2026-12-28) — Empty handlers and archive reads
+
+Use with AgentLint 2.16.4 or newer. Update the Python engine separately.
+
+- The quality pack flags previously active guards and handlers replaced by an empty body. It now checks Kotlin and Swift cleanup and shows candidate locations for moved guards.
+- The security pack accepts literal gzip and tar reads with positional and named modes. Writes, extraction and uncertain bindings retain their protections.
+- Packaged hook tests exercise these changes through Claude Code's pre-tool events. Hook registration, permissions and the resolver are unchanged.
+
 ## v2.16.3 (2026-12-26) — Shell comparisons and Python file checks
 
 Use with AgentLint 2.16.3 or newer. Update the Python engine separately.
