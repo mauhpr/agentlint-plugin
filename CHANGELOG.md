@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.17.1 (2026-12-28) — Hook decisions and review evidence
+
+Use with AgentLint 2.17.1 or newer. Update the Python engine separately.
+
+- The engine recognizes runtime Node crypto initializers, simple environment-file reads, string operations on known pathlib attributes, quoted Git status predicates and grouped AWK comparisons. It continues to block literal credentials and file mutations.
+- A named HTML or JSX label can wrap a single control. The review report links possible guard relocations and compares large files against the tip commit's first parent.
+- Check the receipt store, unmapped paths and grouped test outcomes before rerunning suites. Hook permissions, registration and executable resolution stay unchanged.
+
 ## v2.17.0 (2026-12-28) — Change impact and test evidence
 
 Use with AgentLint 2.17.0 or newer. Update the Python engine separately.

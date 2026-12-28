@@ -464,6 +464,55 @@ class HookTests(unittest.TestCase):
         self.assertFalse((self.project / "guide.md").exists())
         self.assertFalse((self.project / "output.txt").exists())
 
+    def test_runtime_values_grouped_reads_and_write_controls(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal, security]\n")
+        generated = "require('node:crypto').randomBytes(24).toString('hex')"
+        sample = "synthetic-value-for-tests"
+        key = "SERVICE_API_KEY"
+        path = "from pathlib import Path; item = Path('report-1.xml'); "
+        for command, reason in (
+            (f'node -e "const password={generated};console.log(password.length)"', None),
+            (f'node -e "const password={sample!r}"', "no-secrets"),
+            (f'node -e "const password={generated} + {sample!r}"', "no-secrets"),
+            (f'export {key}="$(grep ^FIELD= .env | cut -d= -f2-)"', None),
+            ("python3 -c " + shlex.quote(path + "item.stem.removeprefix('report').replace('-', '.')"), None),
+            ("python3 -c " + shlex.quote(path + "item.replace('out')"), "Confirmed Python file write"),
+            ("python3 -c " + shlex.quote("item.replace('a', 'b')"), "Cannot classify"),
+            ('test -z "$(git status --porcelain)"', None),
+            ('test -z "$(helper)"', "command substitution"),
+            ("{ cat input | awk 'NF>=4 {print $1}'; } > /tmp/log", None),
+            ("{ cat input | awk 'NF>=4 {print $1}'; } > out", "shell output redirect"),
+            ('(cp input "$scratch/") > /tmp/log', "unresolved destination"),
+            ("cp preview.pdf docs/preview.pdf", "generator"),
+        ):
+            with self.subTest(command=command):
+                output = self.hook("PreToolUse", {
+                    "session_id": "value-checks",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                })
+                self.assertNotIn(sample, output)
+                self.assertNotIn(generated, output)
+                decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(decision.get("permissionDecision") == "deny", bool(reason))
+                if reason:
+                    self.assertIn(reason, decision["permissionDecisionReason"])
+        self.assertFalse((self.project / "out").exists())
+
+    def test_wrapped_form_label_and_missing_name(self):
+        (self.project / "agentlint.yml").write_text("packs: [frontend]\n")
+        for source, warning in (
+            ("<label>Name<input /></label>", False),
+            ("<label><input /></label>", True),
+            ("<label>Name<input /><input /></label>", True),
+        ):
+            output = self.hook("PreToolUse", {
+                "session_id": "form-checks",
+                "tool_name": "Write",
+                "tool_input": {"file_path": str(self.project / "Form.tsx"), "content": source},
+            })
+            self.assertEqual("a11y-form-labels" in output, warning)
+
     def test_archive_reads_and_writes_through_packaged_hook(self):
         for module, mode, method in (("gzip", "rb", "read"), ("tarfile", "r:gz", "getnames")):
             for arg, operation, blocked in (
