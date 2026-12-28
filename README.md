@@ -60,6 +60,7 @@ AgentLint provides feedback. It does not automatically rewrite your code.
 | Diagnose configuration and hooks | `/agentlint:doctor` |
 | Propose fixes for common findings, then apply with your confirmation | `/agentlint:fix` |
 | Inspect coverage, effective policy, and session activity | `/agentlint:lint-status` |
+| Preview local changes and missing verification | `/agentlint:lint-impact` |
 | Inspect or adjust project policy | `/agentlint:lint-config` |
 
 The first three are agent definitions; the last two are slash commands. Review proposed fixes before approving them. The plugin's agent definitions include their own pre-tool hooks.
@@ -68,14 +69,22 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.16.4** plugin release, use AgentLint 2.16.4 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.17.0** plugin release, use AgentLint 2.17.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.16.4` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.17.0` selects that interpreter.
+
+Run `/agentlint:lint-impact` to preview edits. For a committed PR, use
+`agentlint impact --diff origin/main...HEAD` against its immediate target.
+Define `evidence.requirements` in the project to request exact suites and
+named human reviews. Inspect missing results with `agentlint evidence --explain`.
+Use `agentlint verify -- COMMAND` only for an explicitly reviewed suite.
+The [impact guide](https://mauhpr.github.io/agentlint/impact/) explains how
+to supply a CI forecast, review reruns and measure the next ten PRs privately.
 
 With the quality pack enabled, 2.16.4 warns when an edit empties an active
 Python guard, exception handler or cleanup block. It also checks JavaScript

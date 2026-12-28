@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.17.0 (2026-12-28) — Change impact and test evidence
+
+Use with AgentLint 2.17.0 or newer. Update the Python engine separately.
+
+- Use `/agentlint:lint-impact` for an offline preview of local changes and missing evidence.
+- Pair tool start and completion events with named suite requirements. Inspect skipped, failed or stale results with `agentlint evidence --explain`.
+- The engine can read a repository's CI forecast and keep a private PR trial. Hook registration, permissions and executable resolution stay unchanged.
+
 ## v2.16.4 (2026-12-28) — Empty handlers and archive reads
 
 Use with AgentLint 2.16.4 or newer. Update the Python engine separately.

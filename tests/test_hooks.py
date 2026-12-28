@@ -645,6 +645,53 @@ class HookTests(unittest.TestCase):
         self.assertEqual(projects["api"]["status"], "verified")
         self.assertEqual(projects["api"]["verified_run"]["capture"], "start-and-completion")
 
+    def test_impact_requires_current_paired_proof_through_packaged_hooks(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [universal]\nprojects: {compiler/: {}, grammar/: {}}\n"
+            "evidence:\n  suites:\n    - command: &tests pytest -q compiler\n"
+            "      projects: [compiler]\n  requirements:\n    - name: public-syntax\n"
+            "      critical: true\n      paths: ['grammar/*']\n      commands: [*tests]\n"
+        )
+        for directory in ("compiler", "grammar"):
+            (self.project / directory).mkdir()
+        (self.project / ".gitignore").write_text("/cache/\n/receipts/\n/heartbeat/\n")
+        for args in (["init", "-q"], ["add", "."], [
+            "-c", "user.name=Example", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "initial",
+        ]):
+            subprocess.run(["git", *args], cwd=self.project, env=self.env, check=True)
+        shared = self.project / "grammar/example.txt"
+        shared.write_text("new syntax")
+
+        def requirement():
+            result = subprocess.run(
+                [str(ROOT / "bin/resolve-and-run.sh"), "impact", "--json",
+                 "--session-id", "compiler-session"],
+                cwd=self.project, env=self.env, capture_output=True, text=True, check=True,
+            )
+            data = json.loads(result.stdout)
+            self.assertEqual(data["engine_version"], VERSION)
+            self.assertEqual(data["requirements"][0]["name"], "public-syntax")
+            return data["requirements"][0]["checks"][0]["reason"]
+
+        def observe(identifier, output):
+            event = dict(
+                session_id="compiler-session", agent_id="worker", tool_use_id=identifier,
+                cwd=str(self.project), tool_name="Bash", tool_input={"command": "pytest -q compiler"},
+            )
+            self.hook("PreToolUse", event)
+            self.hook("PostToolUse", dict(event, tool_response={"exit_code": 0, "stdout": output}))
+
+        self.assertEqual(requirement(), "unobserved")
+        observe("one", "5 passed in 1s")
+        self.assertIsNone(requirement())
+        shared.write_text("changed syntax")
+        self.assertEqual(requirement(), "changed_inputs")
+        observe("two", "5 passed in 1s")
+        self.assertIsNone(requirement())
+        observe("three", "4 passed, 1 skipped in 1s")
+        self.assertEqual(requirement(), "skipped")
+
     def test_plugin_installation_path_with_spaces_keeps_policy_enforced(self):
         plugin = self.project / "plugin with spaces"
         shutil.copytree(ROOT / "bin", plugin / "bin")
