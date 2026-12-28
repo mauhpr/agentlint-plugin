@@ -285,6 +285,33 @@ class HookTests(unittest.TestCase):
                     )
                     self.assertEqual("no-error-handling-removal" in output, removed, output)
 
+    def test_edits_cannot_empty_guards_or_native_cleanup(self):
+        (self.project / "agentlint.yml").write_text("packs: [quality]\n")
+        for filename, original, action, empty in (
+            ("guard.py", "if value is None:\n    abort()\n", "abort()", "pass"),
+            ("retry.py", "try:\n    load()\nexcept OSError:\n    retry()\n", "retry()", "pass"),
+            ("cleanup.py", "try:\n    load()\nfinally:\n    close()\n", "close()", "pass"),
+            ("work.ts", "try { load() } catch (e) { report(e) }\n", "report(e)", ""),
+            ("data.mjs", "try { load() } finally { close() }\n", "close()", ""),
+            ("Work.kt", "fun run() = try { load() } finally { close() }\n", "close()", ""),
+            ("Work.swift", "func run() { defer { close() }; load() }\n", "close()", ""),
+        ):
+            path = self.project / filename
+            path.write_text(original)
+            for change, warn in ((empty, True), ("fallback()", False)):
+                with self.subTest(filename=filename, change=change):
+                    output = self.hook("PreToolUse", {
+                        "session_id": f"empty-{filename}-{warn}",
+                        "cwd": str(self.project),
+                        "tool_name": "Edit",
+                        "tool_input": {
+                            "file_path": str(path), "old_string": action, "new_string": change,
+                        },
+                    })
+                    self.assertEqual("no-error-handling-removal" in output, warn, output)
+                    self.assertNotIn("analysis-incomplete", output)
+                    self.assertEqual(path.read_text(), original)
+
     def test_strict_edits_require_protection_at_the_original_site(self):
         (self.project / "agentlint.yml").write_text("severity: strict\npacks: [quality]\n")
         guarded = "function load(){ try { return read() } catch { return 0 } }\n"
@@ -436,6 +463,28 @@ class HookTests(unittest.TestCase):
                     self.assertIn(reason, decision["permissionDecisionReason"])
         self.assertFalse((self.project / "guide.md").exists())
         self.assertFalse((self.project / "output.txt").exists())
+
+    def test_archive_reads_and_writes_through_packaged_hook(self):
+        for module, mode, method in (("gzip", "rb", "read"), ("tarfile", "r:gz", "getnames")):
+            for arg, operation, blocked in (
+                (repr(mode), method, False),
+                ("mode=" + repr(mode), method, False),
+                ("'w'", "close", True),
+                ("mode=selected", method, True),
+                (repr(mode), "extractall" if module == "tarfile" else "write", True),
+            ):
+                with self.subTest(module=module, arg=arg, operation=operation):
+                    code = f"import {module}; {module}.open('archive-marker', {arg}).{operation}()"
+                    output = self.hook("PreToolUse", {
+                        "session_id": "archives",
+                        "tool_name": "Bash",
+                        "tool_input": {"command": "python3 -I -c " + shlex.quote(code)},
+                    })
+                    decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                    self.assertEqual(decision.get("permissionDecision") == "deny", blocked)
+                    self.assertNotIn("archive-marker", output)
+                    if blocked:
+                        self.assertIn("no-bash-file-write", decision["permissionDecisionReason"])
 
     def test_runtime_inputs_and_real_writes_through_packaged_hook(self):
         field = "SERVICE_API_KEY"
