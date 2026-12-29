@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.18.2 (2026-12-29) — Shell comparisons and test evidence
+
+Use with AgentLint 2.18.2 or newer. Update the Python engine separately.
+
+- Verify Java classpath options and literal `readlink` comparisons through the packaged hook. File copies, redirects and unknown substitutions remain blocked.
+- Check wrapped browser runs against the selected checkout and exit status. Incomplete and ambiguous results retain the commit reminder.
+- Exclude ignored, untracked runner output from drift counts while continuing to count source edits. Hook registration and permissions are unchanged.
+
 ## v2.18.1 (2026-12-29) — Review list rendering and handler changes
 
 Use with AgentLint 2.18.1 or newer. Update the Python engine separately.

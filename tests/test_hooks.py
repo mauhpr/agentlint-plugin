@@ -461,6 +461,17 @@ class HookTests(unittest.TestCase):
     def test_shell_reads_and_stderr_keep_real_writes_blocked(self):
         # Keep the same session to catch retries that wrongly lower severity.
         for command, denied in (
+            ("java -cp . -version", False),
+            ("java -classpath . -version", False),
+            ("java --class-path . -version", False),
+            ("java -cp . -version > out.txt", True),
+            ("java -cp . -version && cp source.txt out.txt", True),
+            ('test "$(readlink link)" = "file.txt"', False),
+            ('[ "$(readlink -- ./link)" = "file.txt" ]', False),
+            ('test "$(readlink link)" = "file.txt" > out.txt', True),
+            ('test "$(helper link)" = "file.txt"', True),
+            ("awk '{print $1, length($2)>0}' fixture.txt", True),
+            ("awk '{print $1, (length($2)>0)}' fixture.txt", False),
             ("rg -n '^cp ' input.txt", False),
             ("rg -n 'before|^cp |after' input.txt", False),
             (r"rg -n '^trap|^cp |^\s*(if|source|exec|command)|server|^#' input.txt", False),
@@ -1101,6 +1112,55 @@ class HookTests(unittest.TestCase):
         self.assertIn("instrumentation summary", evidence.stdout)
         self.assertNotIn("device offline", evidence.stdout)
         self.assertEqual(data["receipts"], [])
+
+    def test_ignored_report_does_not_count_as_a_source_edit(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.project, env=self.env, check=True)
+        (self.project / "agentlint.yml").write_text(
+            "packs: [universal]\nrules:\n  drift-detector:\n    threshold: 0\n"
+        )
+        (self.project / ".gitignore").write_text("test-results/\n")
+        (self.project / "test-results").mkdir()
+        origin = {"cwd": str(self.project), "session_id": "generated"}
+        commit = {**origin, "tool_name": "Bash", "tool_input": {"command": "git commit -m test"}}
+        for name, expected in (("test-results/report.js", False), ("app.js", True)):
+            path = self.project / name
+            path.write_text("const value = 1;\n")
+            self.hook(
+                "PostToolUse",
+                {**origin, "tool_name": "Edit", "tool_input": {"file_path": str(path)}},
+            )
+            self.assertEqual("drift-detector" in self.hook("PreToolUse", commit), expected)
+
+    def test_wrapped_browser_status_controls_the_commit_reminder(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [universal]\nrules:\n  drift-detector:\n    threshold: 0\n"
+        )
+        path = self.project / "page.js"
+        path.write_text("const value = 1;\n")
+        direct = "uv --directory . run --quiet npx playwright test"
+        for index, (command, code, reminder) in enumerate((
+            (direct, 0, False),
+            (direct, 1, True),
+            (direct, None, True),
+            ("uv run python checks/browser.py", 0, True),
+            ("uv run uv --directory other run playwright test", 0, True),
+        )):
+            with self.subTest(command=command, code=code):
+                origin = {"cwd": str(self.project), "session_id": f"browser-{index}"}
+                self.hook(
+                    "PostToolUse",
+                    {**origin, "tool_name": "Edit", "tool_input": {"file_path": str(path)}},
+                )
+                shell = {**origin, "tool_name": "Bash"}
+                response = {"stdout": "12 passed (1.2s)"}
+                if code is not None:
+                    response["exit_code"] = code
+                self.hook(
+                    "PostToolUse",
+                    {**shell, "tool_input": {"command": command}, "tool_response": response},
+                )
+                commit = {**shell, "tool_input": {"command": "git commit -m change"}}
+                self.assertEqual("drift-detector" in self.hook("PreToolUse", commit), reminder)
 
     def test_android_runner_and_parallel_agent_drift(self):
         (self.project / "agentlint.yml").write_text(

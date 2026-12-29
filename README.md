@@ -70,16 +70,26 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.18.1** plugin release, use AgentLint 2.18.1 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.18.2** plugin release, use AgentLint 2.18.2 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.18.1` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.18.2` selects that interpreter.
 
-In 2.18.1, check the collection that reaches the screen. Filtering can leave
+The hook recognizes `java -cp . -version` and a quoted literal comparison
+such as `test "$(readlink link)" = "file.txt"`. A copy, a redirect or an
+unknown substitution still receives a write check.
+
+For a browser run such as `uv --directory ui run --quiet npx playwright test`,
+check the selected checkout and exit status in `agentlint evidence`. Missing
+status or ambiguous nested launches leave the commit reminder active.
+Ignored, untracked files in known test report directories no longer count
+as source edits. Tracked changes in those directories still count.
+
+When reviewing JSX, check the collection that reaches the screen. Filtering can leave
 no rows even when the input was nonempty. The heading check recognizes
 opposite tests of the same flag. The Python pack identifies local async
 contracts. Review the caller before changing a method's signature.
