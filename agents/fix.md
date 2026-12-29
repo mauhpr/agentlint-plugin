@@ -34,7 +34,11 @@ You are an auto-fix agent for common AgentLint violations.
      - Suggest whether to resolve it, convert to an issue, or keep it
      - Only remove if the TODO has been addressed
 
-   - **no-dead-imports**: Find unused imports in Python and JS/TS files and remove them.
+   - **no-dead-imports**: Check references before removing an import. A property name alone does not read a binding. A computed key or shorthand property can read one.
+
+   - **react-empty-state**: Check the list after filtering. Use the project's existing empty state and verify both empty and populated views.
+
+   For an async method, check the interface and its awaited callers before proposing a signature change. For a moved handler, compare the original protection, the call site and any candidate replacement. Leave uncertain changes for review.
 
 3. **Show proposed changes:**
    For each fix, display a clear diff of what will change. Group changes by file.

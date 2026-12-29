@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.18.1 (2026-12-29) — Review list rendering and handler changes
+
+Use with AgentLint 2.18.1 or newer. Update the Python engine separately.
+
+- Check the displayed list after filtering and distinguish simultaneous headings from opposite views.
+- Look for a local async protocol and an awaited caller before proposing changes to a Python method.
+- Follow the original handler, call and possible replacement in script files. Handler warnings remain active.
+- Keep unrelated paths outside a suggested feature group even when it is the only group. Every path stays in the component review.
+
 ## v2.18.0 (2026-12-29) — Review a coding session
 
 Use with AgentLint 2.18.0 or newer. Update the Python engine separately.
