@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.18.0 (2026-12-29) — Review a coding session
+
+Use with AgentLint 2.18.0 or newer. Update the Python engine separately.
+
+- Run `/agentlint:lint-session` for a local summary of observed edits, test activity, security flags and intervention time. Record feedback by decision ID. Only explicit labels count as prevented mistakes, applied suggestions or false positives.
+- Compare the checkout with the latest session using `agentlint ci --last`. Repeated size warnings get a compact summary. `--show-all` expands the full report.
+- The engine recognizes wrapped runners, inspects supported read-only Python snippets and distinguishes hidden screens in heading checks. Hook registration, permissions and executable resolution stay unchanged.
+- The matching engine preserves session history during storage failures, explains grouped test results and checks destinations after heredocs. Binary copy denials point to a trusted import process.
+- The engine distinguishes hidden form fields, inherited filenames, JavaScript property names and Boolean URL options. Use the full component and first-parent review for committed ranges.
+
 ## v2.17.1 (2026-12-28) — Hook decisions and review evidence
 
 Use with AgentLint 2.17.1 or newer. Update the Python engine separately.

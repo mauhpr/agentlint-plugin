@@ -60,29 +60,47 @@ AgentLint provides feedback. It does not automatically rewrite your code.
 | Diagnose configuration and hooks | `/agentlint:doctor` |
 | Propose fixes for common findings, then apply with your confirmation | `/agentlint:fix` |
 | Inspect coverage, effective policy, and session activity | `/agentlint:lint-status` |
+| Review observed edits, test results and intervention outcomes | `/agentlint:lint-session` |
 | Preview local changes and missing verification | `/agentlint:lint-impact` |
 | Inspect or adjust project policy | `/agentlint:lint-config` |
 
-The first three are agent definitions; the last two are slash commands. Review proposed fixes before approving them. The plugin's agent definitions include their own pre-tool hooks.
+The first three are agent definitions. The remaining entries are slash commands. Review proposed fixes before approving them. The plugin's agent definitions include their own pre-tool hooks.
 
 The plugin also registers the `agentlint-mcp` server when its optional dependencies are installed. MCP checks are on demand and advisory; native hooks supply enforcement. [MCP setup](https://mauhpr.github.io/agentlint/agents/mcp-hosts/) · [MCP tools](https://mauhpr.github.io/agentlint/mcp/)
 
 ## Version compatibility
 
-For this **2.17.1** plugin release, use AgentLint 2.17.1 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.18.0** plugin release, use AgentLint 2.18.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.17.1` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.18.0` selects that interpreter.
 
-In 2.17.1, check the receipt store ID and availability when a previous run
-is missing. Run suites separately if the hook reports a shared result.
-The engine also recognizes wrapped form controls, runtime Node crypto
-initializers and string transformations on known pathlib attributes.
-Unresolved file mutations and pasted credentials still require review.
+In 2.18.0, `agentlint report --summary --last` separates completed writes,
+pre-existing changes and unattributed edits. Use `--session-id SESSION` in
+place of `--last` when several sessions share a worktree. The latest review
+stays available after Stop. `agentlint feedback ID --last --outcome false-positive`
+records your assessment locally without changing enforcement.
+[Session review and privacy](https://mauhpr.github.io/agentlint/session-review/)
+
+The engine recognizes wrapped pytest, unittest, Playwright and Cypress runs.
+Register custom browser scripts under `evidence.test_commands` or use exact
+`evidence.suites` for project coverage. A passing text summary alone leaves
+the result unverified. Use `agentlint ci --last` to focus on current changes
+and `--show-all` to expand the report.
+
+For an ambiguous grouped test, use `agentlint evidence --session-id SESSION`
+to check the checkout, revision, command label, exit status and reason.
+Run each suite separately when its result cannot be attributed. If a
+session write fails, follow the storage notice, retry and verify recent
+work. A missing safety decision blocks the proposed action.
+
+For a committed range, `agentlint ci --review-scope --diff origin/main...HEAD`
+shows every finding, a component inventory and the tip's first-parent
+changes. Check deployment boundaries before splitting a review.
 
 Run `/agentlint:lint-impact` to preview edits. For a committed PR, use
 `agentlint impact --diff origin/main...HEAD` against its immediate target.
