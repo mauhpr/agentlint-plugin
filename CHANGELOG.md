@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.18.3 (2026-12-29) — Test results and reruns
+
+Use with AgentLint 2.18.3 or newer. Update the Python engine separately.
+
+- Verify through the packaged hooks that Node, npm and Python unittest runs with no passes earn no receipt. Passing test titles and logs can mention skipped rows.
+- Keep an empty Playwright run with `--pass-with-no-tests` unverified until the runner supplies positive evidence.
+- Restore the reminder when a failed rerun leaves edits without a matching pass. Hook registration and permissions are unchanged.
+
 ## v2.18.2 (2026-12-29) — Shell comparisons and test evidence
 
 Use with AgentLint 2.18.2 or newer. Update the Python engine separately.

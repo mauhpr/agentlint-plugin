@@ -1113,6 +1113,61 @@ class HookTests(unittest.TestCase):
         self.assertNotIn("device offline", evidence.stdout)
         self.assertEqual(data["receipts"], [])
 
+    def test_runner_counts_and_test_descriptions_are_distinct(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal]\n")
+        for command, output in (
+            ("node --test", "# tests 1\n# pass 0\n# fail 0\n# todo 1"),
+            ("npm test", "ℹ tests 0\nℹ pass 0\nℹ fail 0"),
+            ("python -m unittest", "Ran 1 test in 0.001s\n\nOK (skipped=1)"),
+            ("npx playwright test --pass-with-no-tests", "\n"),
+            ("node --test", "ok 1 - shows 2 skipped rows\n# pass 1\n# skipped 0"),
+            ("python -m unittest", "Processed 2 skipped rows\nRan 1 test in 0.01s\n\nOK"),
+        ):
+            self.hook("PostToolUse", {
+                "session_id": "counts",
+                "tool_name": "Bash",
+                "tool_input": {"command": command},
+                "tool_response": {"exit_code": 0, "stdout": output},
+            })
+        data = json.loads(subprocess.check_output(
+            ["agentlint", "evidence", "--session-id", "counts", "--json"],
+            cwd=self.project, env=self.env, text=True,
+        ))
+        self.assertEqual(
+            data["session_test_runs"], {"passed": 2, "failed": 0, "skipped": 3, "unknown": 1}
+        )
+        self.assertCountEqual(
+            [row["command"] for row in data["receipts"]], ["node --test", "python -m unittest"]
+        )
+
+    def test_failed_rerun_reopens_the_commit_reminder(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [universal]\nrules:\n  drift-detector:\n    threshold: 0\n"
+        )
+        path = self.project / "sample.py"
+        path.write_text("n = 1\n")
+        origin = {"cwd": str(self.project), "session_id": "rerun", "agent_id": "worker"}
+        self.hook(
+            "PostToolUse",
+            {**origin, "tool_name": "Edit", "tool_input": {"file_path": str(path)}},
+        )
+        shell = {**origin, "tool_name": "Bash"}
+        commit = {**shell, "tool_input": {"command": "git commit -m update"}}
+        suite = {**shell, "tool_input": {"command": "python -m unittest discover"}}
+        for code in (0, 1, 0):
+            self.hook("PreToolUse", suite)
+            self.hook("PostToolUse", {**suite, "tool_response": {"exit_code": code}})
+            message = self.hook("PreToolUse", commit)
+            self.assertEqual("drift-detector" in message, bool(code))
+            if code:
+                self.assertIn("sample.py", message)
+                self.assertIn("failed", message)
+        data = json.loads(subprocess.check_output(
+            ["agentlint", "evidence", "--session-id", "rerun", "--json"],
+            cwd=self.project, env=self.env, text=True,
+        ))
+        self.assertEqual(len(data["receipts"]), 1)
+
     def test_ignored_report_does_not_count_as_a_source_edit(self):
         subprocess.run(["git", "init", "-q"], cwd=self.project, env=self.env, check=True)
         (self.project / "agentlint.yml").write_text(
