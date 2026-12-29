@@ -563,6 +563,152 @@ class HookTests(unittest.TestCase):
                 if reason:
                     self.assertIn(reason, decision["permissionDecisionReason"])
 
+    def test_wrapped_python_checks_and_real_mutations(self):
+        for command, denied in (
+            ("uv run --frozen python -c 'from pathlib import Path; print(Path(\"src\").is_dir())'", False),
+            ("uv run --frozen python - <<'PY'\nfrom pathlib import Path\nassert Path('src').is_dir()\nPY", False),
+            ("uv run --locked python -c 'open(\"output\", \"w\")'", True),
+            ("uv run --frozen python - <<'PY'\nfrom pathlib import Path\nPath('a').write_text('x')\nPY", True),
+            ("env CI=1 uv run python -c 'open(\"private-file\", mode)'", True),
+        ):
+            with self.subTest(command=command):
+                response = self.hook("PreToolUse", {
+                    "session_id": "python", "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                })
+                body = json.loads(response or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(body.get("permissionDecision") == "deny", denied)
+                if "private-file" in command:
+                    self.assertIn("read mode", response)
+                    self.assertNotIn("private-file", response)
+
+    def test_stdin_segments_preserve_copy_decisions_and_binary_guidance(self):
+        program = "python - <<'PY'\nfrom xml.etree import ElementTree\nElementTree.parse('doc.xml')\nPY\n"
+        for tail, reason in (
+            ("git status --short", None),
+            ("cp in /tmp/preview.mp4", None),
+            ("cp in media/preview.mp4", "binary import"),
+            ('cp in "$output"', "unresolved destination"),
+        ):
+            with self.subTest(tail=tail):
+                output = self.hook("PreToolUse", {
+                    "session_id": "stdin", "tool_name": "Bash",
+                    "tool_input": {"command": program + tail},
+                })
+                body = json.loads(output or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(body.get("permissionDecision") == "deny", bool(reason))
+                if reason:
+                    self.assertIn("segment 2, line 5", output)
+                    self.assertIn(reason, output)
+                if tail.endswith("media/preview.mp4"):
+                    self.assertNotIn("apply_patch", output)
+
+    def test_boolean_render_option_and_logged_url_are_distinct(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal]\n")
+        render = "url.render_as_string(hide_password=False).strip()"
+        sample = "synthetic-fixture-value"
+        for code, reason in (
+            (f"connect({render})", None),
+            (f"print({render})", "Unredacted database URL"),
+            (" = ".join(("SERVICE_PASSWORD", repr(sample))), "redacted span"),
+        ):
+            output = self.hook("PreToolUse", {
+                "session_id": "url", "tool_name": "Bash",
+                "tool_input": {"command": "python - <<'PY'\n" + code + "\nPY"},
+            })
+            self.assertEqual("no-secrets" in output, bool(reason), output)
+            if reason:
+                self.assertIn(reason, output)
+            self.assertEqual('"deny"' in output, reason == "redacted span")
+            self.assertNotIn(sample, output)
+
+    def test_hidden_parent_is_different_from_negative_tab_order(self):
+        (self.project / "agentlint.yml").write_text("packs: [frontend]\n")
+        for attr in ("hidden", "aria-hidden='true'", ""):
+            output = self.hook("PreToolUse", {
+                "session_id": "labels", "tool_name": "Write",
+                "tool_input": {
+                    "file_path": str(self.project / "view.html"),
+                    "content": f"<div {attr}><input tabindex='-1'></div>",
+                },
+            })
+            self.assertEqual("a11y-form-labels" in output, attr != "hidden", output)
+
+    def test_grouped_result_diagnostics_never_borrow_a_later_exit(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal]\n")
+        for command in ("(uv run pytest -q) >private.log 2>&1; tail private.log", "git status"):
+            self.hook("PostToolUse", {
+                "session_id": "groups", "tool_name": "Bash",
+                "tool_input": {"command": command}, "tool_response": {"exit_code": 0},
+            })
+        data = json.loads(subprocess.check_output(
+            ["agentlint", "evidence", "--session-id", "groups", "--json"],
+            text=True, env=self.env,
+        ))
+        self.assertEqual(data["receipts"], [])
+        self.assertEqual(len(data["session_last_tests"]), 1)
+        last = data["session_last_tests"][0]
+        self.assertEqual(last["command"], "uv run pytest -q")
+        self.assertEqual(last["result"], "unknown")
+        self.assertIn("exit status", last["reason"])
+        self.assertNotIn("private.log", json.dumps(data))
+
+    def test_exclusive_views_and_visible_duplicate_heading(self):
+        (self.project / "agentlint.yml").write_text("packs: [frontend]\n")
+        for suffix, content, duplicate in (
+            ("html", "<h1>First</h1><section hidden><h1>Other</h1></section>", False),
+            ("tsx", "const Screen = () => active ? <h1>One</h1> : <h1>Two</h1>", False),
+            ("html", "<div><h1>First</h1><h1>Second</h1></div>", True),
+        ):
+            response = self.hook("PreToolUse", {
+                "session_id": "screens", "tool_name": "Write",
+                "tool_input": {"file_path": str(self.project / ("view." + suffix)), "content": content},
+            })
+            self.assertEqual("a11y-heading-hierarchy" in response, duplicate, response)
+
+    def test_review_survives_stop_and_feedback_does_not_grant_access(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [security, universal]\nevidence:\n  test_commands: ['uv run --frozen python smoke.py']\n"
+        )
+        base = {"session_id": "review", "cwd": str(self.project)}
+        self.hook("SessionStart", base)
+        denied = dict(base, tool_name="Bash", tool_input={"command": "cp private-source private-destination"})
+        decision = self.hook("PreToolUse", denied)
+        for command, result in (
+            ("uv run --frozen python -m pytest -q", "private-line\n4 passed in 0.3s"),
+            ("npx playwright test", {"exit_code": 0}),
+            ("uv run --frozen python smoke.py", {"exit_code": 0}),
+            ("bash -lc 'uv run --locked pytest'", {"exit_code": 1}),
+            ("python smoke_extra.py", {"exit_code": 0}),
+        ):
+            self.hook("PostToolUse", dict(
+                base, tool_name="Bash", tool_input={"command": command}, tool_response=result,
+            ))
+        self.assertIn("report --summary", self.hook("Stop", base))
+
+        def review():
+            output = subprocess.check_output(
+                ["agentlint", "report", "--summary", "--session-id", "review", "--format", "json"],
+                text=True, env=self.env,
+            )
+            self.assertNotIn("private-", output)
+            return json.loads(output)["session_review"]
+
+        data = review()
+        self.assertEqual(data["tests"], {"passed": 2, "failed": 1, "skipped": 0, "unknown": 2})
+        self.assertEqual(data["summary_only"], 1)
+        self.assertEqual(data["blocked"], 1)
+        self.assertEqual(data["outcomes"]["prevented"], 0)
+        identifier = next(event["id"] for event in data["events"] if event["blocked"])
+        self.assertIn(identifier, decision)
+        subprocess.run(
+            ["agentlint", "feedback", identifier, "--last", "--outcome", "false-positive", "--seconds", "6"],
+            text=True, capture_output=True, env=self.env, check=True,
+        )
+        self.assertEqual(review()["outcomes"]["false-positive"], 1)
+        self.assertEqual(review()["reported_seconds"], 6)
+        self.assertIn("deny", self.hook("PreToolUse", denied))
+
     def test_saved_test_status_reaches_receipts(self):
         (self.project / "agentlint.yml").write_text("packs: [universal]\n")
         saved = ' > run.log 2>&1; rc=$?; tail -n 5 run.log; exit "$rc"'
