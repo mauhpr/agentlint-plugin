@@ -70,14 +70,20 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.18.2** plugin release, use AgentLint 2.18.2 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.18.3** plugin release, use AgentLint 2.18.3 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.18.2` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.18.3` selects that interpreter.
+
+Use `agentlint evidence --session-id SESSION` to check why a test earned
+no receipt. Node and Python unittest can exit successfully when every case
+was skipped. Playwright with `--pass-with-no-tests` needs a positive terminal
+summary or a structured report. A failed rerun restores the commit reminder
+for edits that lose their last matching pass.
 
 The hook recognizes `java -cp . -version` and a quoted literal comparison
 such as `test "$(readlink link)" = "file.txt"`. A copy, a redirect or an
