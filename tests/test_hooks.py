@@ -516,6 +516,31 @@ class HookTests(unittest.TestCase):
                     self.assertRegex(reason, r"decision [0-9a-f]{12}")
         self.assertFalse((self.project / "out.txt").exists())
 
+    def test_awk_filters_and_output_destinations(self):
+        for command, target in (
+            ("awk 'NR>1 && /x/' input", None),
+            ("cat input | awk 'NR>1&&!/^skip/ {n++} END {print n}'", None),
+            ("cat input | env LC_ALL=C awk 'NR>1 && /x/'", None),
+            ("""cat input | env LC_ALL=C awk 'NR>1 && /x/ {print > "report"}'""", "report"),
+            ("""awk 'NR>1 && /x/ {print > "out.txt"}' input""", "out.txt"),
+            ("""awk 'NR>1 && !/x/ {print $1 >> "log.txt"}' input""", "log.txt"),
+            ("awk 'NR>1 && /x/ {print > name}' input", "<computed AWK output>"),
+        ):
+            with self.subTest(command=command):
+                output = self.hook("PreToolUse", {
+                    "session_id": "awk-filters",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": command},
+                })
+                decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(decision.get("permissionDecision") == "deny", bool(target), output)
+                if target:
+                    reason = decision["permissionDecisionReason"]
+                    self.assertIn("[no-bash-file-write]", reason)
+                    lines = [line.strip() for line in reason.splitlines()]
+                    self.assertIn("Operation: awk output", lines)
+                    self.assertIn(f"File: {target}", lines)
+
     def test_revision_comparison_and_python_through_packaged_hook(self):
         read = """python3.14 -I -c 'from pathlib import Path; print(Path("guide.md").read_bytes())'"""
         write = """python3.14 -I -c 'from pathlib import Path; Path("guide.md").write_text("x")'"""
