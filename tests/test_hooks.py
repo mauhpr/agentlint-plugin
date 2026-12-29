@@ -285,6 +285,74 @@ class HookTests(unittest.TestCase):
                     )
                     self.assertEqual("no-error-handling-removal" in output, removed, output)
 
+    def test_empty_state_checks_the_rendered_collection(self):
+        (self.project / "agentlint.yml").write_text("packs: [react]\n")
+        for i, (body, expected) in enumerate([
+            ("items.length ? items.filter(available).map(draw) : null", True),
+            ("returning.length ? items.map(draw) : null", True),
+            ("available.length ? available.map(draw) : <Empty/>", False),
+            ("['start', 'stop'].map(draw)", False),
+        ]):
+            with self.subTest(body=body):
+                path = self.project / f"Page{i}.tsx"
+                output = self.hook("PreToolUse", {
+                    "session_id": f"list-{i}", "tool_name": "Write",
+                    "tool_input": {
+                        "file_path": str(path),
+                        "content": "export function Page() { return " + body + "; }",
+                    },
+                })
+                self.assertEqual("react-empty-state" in output, expected, output)
+
+    def test_exclusive_and_simultaneous_headings(self):
+        (self.project / "agentlint.yml").write_text("packs: [frontend]\n")
+        for flag in ("!ready", "other"):
+            with self.subTest(flag=flag):
+                view = "return <>{ready && <h1>A</h1>}{" + flag + " && <h1>B</h1>}</>"
+                output = self.hook("PreToolUse", {
+                    "session_id": "exclusive-" + flag.strip("!"), "tool_name": "Write",
+                    "tool_input": {"file_path": str(self.project / "Page.jsx"), "content": view},
+                })
+                self.assertEqual("a11y-heading-hierarchy" in output, flag == "other", output)
+
+    def test_relocated_and_deleted_handlers_both_enforce_strict_policy(self):
+        (self.project / "agentlint.yml").write_text("severity: strict\npacks: [quality]\n")
+        path = self.project / "read.mjs"
+        before = "function read() {\n try { return fetchPage() } catch (e) { report(e) }\n}\n"
+        path.write_text(before)
+        for moved in (False, True):
+            after = (
+                before.replace("read()", "guarded()") + "function read() { return guarded() }"
+                if moved else "function read() { return fetchPage() }"
+            )
+            output = self.hook("PreToolUse", {
+                "session_id": f"move-{moved}", "tool_name": "Write",
+                "tool_input": {"file_path": str(path), "content": after},
+            })
+            self.assertIn("no-error-handling-removal", output)
+            self.assertIn("deny", output)
+            self.assertEqual("Possible relocation" in output, moved, output)
+            self.assertEqual(path.read_text(), before)
+
+    def test_async_method_with_a_local_contract_and_a_plain_function(self):
+        (self.project / "agentlint.yml").write_text("packs: [python]\n")
+        path = self.project / "source.py"
+        path.write_text(
+            "from typing import Protocol\n"
+            "class Provider(Protocol):\n    async def load(self) -> str: ...\n"
+            "class Buffer:\n    async def load(self) -> str: return 'value'\n"
+            "async def run(p: Provider): return await p.load()\n"
+            "task = run(Buffer())\n"
+            "async def unneeded(): return 'value'\n"
+        )
+        output = self.hook("PostToolUse", {
+            "session_id": "interface", "tool_name": "Write",
+            "tool_input": {"file_path": str(path), "content": path.read_text()},
+        })
+        self.assertIn("no-unnecessary-async", output)
+        self.assertIn("unneeded()", output)
+        self.assertNotIn("load()", output)
+
     def test_edits_cannot_empty_guards_or_native_cleanup(self):
         (self.project / "agentlint.yml").write_text("packs: [quality]\n")
         for filename, original, action, empty in (
@@ -839,6 +907,31 @@ class HookTests(unittest.TestCase):
         }
         self.assertEqual(projects["api"]["status"], "verified")
         self.assertEqual(projects["api"]["verified_run"]["capture"], "start-and-completion")
+
+    def test_impact_keeps_unrelated_paths_out_of_a_single_group(self):
+        def git(*args):
+            subprocess.run(
+                ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
+                cwd=self.project, env=self.env, check=True,
+            )
+
+        git("init", "-q")
+        git("add", "agentlint.yml")
+        git("commit", "-qm", "baseline")
+        for file in ("server/menu.py", "app/menu.ts", "app/menu.test.ts", "guide/help.md"):
+            path = self.project / file
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("1\n")
+        git("add", "app", "server", "guide")
+        git("commit", "-qm", "feature and unrelated documentation")
+        data = json.loads(subprocess.check_output(
+            [str(ROOT / "bin/resolve-and-run.sh"), "impact", "--diff", "HEAD^...HEAD", "--json"],
+            cwd=self.project, env=self.env, text=True,
+        ))
+        scope = data["review_scope"]
+        self.assertEqual(scope["groups"]["menu"]["supporting_files"], ["app/menu.test.ts"])
+        self.assertEqual(scope["ungrouped_files"], ["guide/help.md"])
+        self.assertEqual(sum(group["file_count"] for group in scope["component_reviews"]), 4)
 
     def test_impact_requires_current_paired_proof_through_packaged_hooks(self):
         (self.project / "agentlint.yml").write_text(
