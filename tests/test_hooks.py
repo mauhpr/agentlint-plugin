@@ -424,18 +424,35 @@ class HookTests(unittest.TestCase):
                 with self.subTest(ext=ext, warn=warn):
                     path = self.project / (f"large.{ext}" if warn else f"small.{ext}")
                     body = "work()\n" * 200 if warn else "read()\n" * 199
-                    path.write_text(binding + "\n" + body)
-                    output = self.hook(
-                        "PostToolUse",
-                        {
-                            "session_id": f"{ext}-{warn}",
-                            "cwd": str(self.project),
-                            "tool_name": "Write",
-                            "tool_input": {"file_path": str(path), "content": path.read_text()},
-                        },
-                    )
+                    source = binding + "\n" + body
+                    event = {
+                        "session_id": f"{ext}-{warn}",
+                        "tool_use_id": f"create-{ext}-{warn}",
+                        "cwd": str(self.project),
+                        "tool_name": "Write",
+                        "tool_input": {"file_path": str(path), "content": source},
+                    }
+                    self.hook("PreToolUse", event)
+                    path.write_text(source)
+                    output = self.hook("PostToolUse", event)
+                    self.assertNotIn("analysis-incomplete", output)
+                    if warn:
+                        self.assertIn("201 lines added", output)
                     for rule in ("no-large-diff", "no-dead-imports"):
                         self.assertEqual(rule in output, warn, output)
+
+    def test_unpaired_write_does_not_charge_an_existing_file_as_new(self):
+        (self.project / "agentlint.yml").write_text("packs: [quality]\n")
+        path = self.project / "data.kt"
+        path.write_text("println(2)\n" * 224)
+        output = self.hook("PostToolUse", {
+            "session_id": "late-write", "tool_use_id": "late", "cwd": str(self.project),
+            "tool_name": "Write", "tool_input": {
+                "file_path": str(path), "content": path.read_text(),
+            },
+        })
+        self.assertIn("analysis-incomplete", output)
+        self.assertNotIn("224 lines added", output)
 
     def test_shell_reads_and_writes_stay_separate_across_commands(self):
         (self.project / "agentlint.yml").write_text("packs: [universal, security]\n")
@@ -515,6 +532,59 @@ class HookTests(unittest.TestCase):
                     self.assertIn(f"AgentLint {VERSION} · claude", reason)
                     self.assertRegex(reason, r"decision [0-9a-f]{12}")
         self.assertFalse((self.project / "out.txt").exists())
+
+    def test_python_and_git_lookup_controls(self):
+        (self.project / "agentlint.yml").write_text("packs: [universal, security]\n")
+        key = "DB_PASSWORD"
+        forwarded = f"def setup(db_password): return dict({key}=db_password)"
+        check = "secret" + ' = "[no-secrets]" in output'
+        literal = f"dict({key}={repr('synthetic-literal-only')})"
+        stream = "from zipfile import ZipFile\nwith ZipFile('demo.zip') as z:\n    z.open('a')"
+        create = "from zipfile import ZipFile\nwith ZipFile('demo.zip', 'w') as z:\n    z.writestr('a', b'b')"
+        replace = "from pathlib import Path; val=Path('input').read_text(); print(val.replace('a','b'))"
+        rename = "from pathlib import Path; Path('a').replace('b')"
+        for command, blocked in (
+            ('test -z "$(git --no-optional-locks -C . status --porcelain)"', None),
+            ('test -z "$(git -C . status --porcelain > output)"', "no-bash-file-write"),
+            ("python -c " + shlex.quote(stream), None),
+            ("python -c " + shlex.quote(create), "no-bash-file-write"),
+            ("python -c " + shlex.quote(replace), None),
+            ("python -c " + shlex.quote(rename), "no-bash-file-write"),
+            ("printf '%s\\n' " + shlex.quote(forwarded), None),
+            ("printf '%s\\n' " + shlex.quote(check), None),
+            ("printf '%s\\n' " + shlex.quote(literal), "no-secrets"),
+        ):
+            with self.subTest(command=command):
+                output = self.hook("PreToolUse", {
+                    "session_id": "fixed-inputs", "cwd": str(self.project),
+                    "tool_name": "Bash", "tool_input": {"command": command},
+                })
+                decision = json.loads(output or "{}").get("hookSpecificOutput", {})
+                self.assertEqual(decision.get("permissionDecision") == "deny", bool(blocked), output)
+                if blocked:
+                    self.assertIn(f"[{blocked}]", decision["permissionDecisionReason"])
+                    self.assertNotIn("synthetic-literal-only", output)
+        self.assertFalse((self.project / "demo.zip").exists())
+
+    def test_empty_message_must_be_visible_in_both_forms(self):
+        (self.project / "agentlint.yml").write_text("packs: [react]\n")
+        for attr in ("", " hidden"):
+            for conditional in (True, False):
+                with self.subTest(attr=attr, conditional=conditional):
+                    rows = "items.map(v => <li>{v}</li>)"
+                    empty = f"<li{attr}>Empty</li>"
+                    content = (
+                        "{items.length ? " + rows + " : " + empty + "}"
+                        if conditional else "{" + rows + "}{!items.length && " + empty + "}"
+                    )
+                    output = self.hook("PreToolUse", {
+                        "session_id": "empty-view", "cwd": str(self.project),
+                        "tool_name": "Write", "tool_input": {
+                            "file_path": str(self.project / "List.tsx"),
+                            "content": "function List({items}) { return <ul>" + content + "</ul> }",
+                        },
+                    })
+                    self.assertEqual("react-empty-state" in output, bool(attr), output)
 
     def test_awk_filters_and_output_destinations(self):
         for command, target in (

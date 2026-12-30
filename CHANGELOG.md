@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.18.5 (2026-12-30) — Hook decisions for local reads and protected writes
+
+Use with AgentLint 2.18.5 or newer. Update the Python engine separately.
+
+- Exercise archive streams, path renames, forwarded Python parameters and checkout-scoped Git comparisons through the packaged Claude hook. ZIP creation, literal credentials and redirects stay protected.
+- Check hidden and visible empty-list messages in both sibling and conditional rendering. Hook registration is unchanged.
+
 ## v2.18.4 (2026-12-29) — AWK filters and output files
 
 Use with AgentLint 2.18.4 or newer. Update the Python engine separately.
