@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.18.4 (2026-12-29) — AWK filters and output files
+
+Use with AgentLint 2.18.4 or newer. Update the Python engine separately.
+
+- Verify that the packaged hook allows AWK filters combining comparisons and regular expressions. Denials for actual writes identify the output file or a computed destination.
+
 ## v2.18.3 (2026-12-29) — Test results and reruns
 
 Use with AgentLint 2.18.3 or newer. Update the Python engine separately.
