@@ -105,14 +105,14 @@ report compatibility and rollback.
 
 ## Version compatibility
 
-For this **3.0.1** plugin release, use AgentLint 3.0.1 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **3.0.2** plugin release, use AgentLint 3.0.2 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall "agentlint[mcp]==3.0.1"` selects that interpreter.
+`uv tool install --python 3.14 --reinstall "agentlint[mcp]==3.0.2"` selects that interpreter.
 
 ## Check a change before review
 
