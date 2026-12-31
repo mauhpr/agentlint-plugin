@@ -9,6 +9,18 @@ other missing evidence. Mention whether a CI forecast was supplied. If the
 working tree has no edits, explain how a committed comparison uses the
 immediate target with `--diff BASE...HEAD`.
 
+When the user supplies a session, pass `--session-id SESSION --adapter claude`
+and add `--agent-id WORKER` only for a named agent. Describe observed edits
+separately from paths that were already dirty or could not be attributed.
+The agent filter narrows write attribution. Suite observations cover the session.
+
+Explain which results still count for this checkout and revision, why an
+earlier result fell out of scope and which required check comes next. Keep
+external check counts separate from tests. When given a matching CI report
+and stack boundaries, group findings by review number. Distinguish a
+confirmed size crossing from a possible origin. Keep the full comparison
+and any inherited or unattributed findings visible.
+
 For a committed comparison, summarize the full range and the tip's
 first-parent change separately when available. Use component reviews to
 suggest an order for reading the diff. A component with changed tests may

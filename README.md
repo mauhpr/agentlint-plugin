@@ -70,14 +70,14 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.20.0** plugin release, use AgentLint 2.20.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.21.0** plugin release, use AgentLint 2.21.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.20.0` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.21.0` selects that interpreter.
 
 The file-write guard allows read-only AWK filters such as `awk 'NR>1 && /ready/' input`.
 If the AWK action redirects output, the denial identifies the destination.
@@ -141,6 +141,12 @@ Run `/agentlint:lint-impact` to preview edits. For a committed PR, use
 Define `evidence.requirements` in the project to request exact suites and
 named human reviews. Inspect missing results with `agentlint evidence --explain`.
 Use `agentlint verify -- COMMAND` only for an explicitly reviewed suite.
+
+For session evidence, use `agentlint impact --session-id SESSION --adapter claude`.
+Add `--agent-id WORKER` to narrow observed writes. An earlier pass can be
+stale after an edit or a change of checkout. Check the latest outcome,
+the reason and the next suggested step before running another suite.
+
 The [impact guide](https://mauhpr.github.io/agentlint/impact/) explains how
 to supply a CI forecast, review reruns and measure the next ten PRs privately.
 
