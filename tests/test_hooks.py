@@ -60,6 +60,44 @@ class HookTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def test_shell_certainty_never_changes_the_enforcement_result(self):
+        for command, certainty in (
+            ("cp input.py output.py", "confirmed"),
+            ('test -n "$(unknown)"', "unknown"),
+        ):
+            with self.subTest(certainty=certainty):
+                decision = self.hook(
+                    "PreToolUse",
+                    {"tool_name": "Bash", "tool_input": {"cmd": command}},
+                )
+                output = json.loads(decision)["hookSpecificOutput"]
+                self.assertEqual(output["permissionDecision"], "deny")
+                reason = output["permissionDecisionReason"]
+                self.assertIn("no-bash-file-write", reason)
+                self.assertIn("Certainty: " + certainty, reason)
+        safe = self.hook(
+            "PreToolUse", {"tool_name": "Bash", "tool_input": {"cmd": "wc -l app.py"}}
+        )
+        output = json.loads(safe or "{}").get("hookSpecificOutput", {})
+        self.assertNotEqual(output.get("permissionDecision"), "deny")
+        self.assertNotIn("no-bash-file-write", safe)
+
+    def test_component_parameter_does_not_count_as_an_import_use(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [react, quality]\nrules:\n  no-dead-imports:\n    grace_period: false\n"
+        )
+        source = "import {clock} from './time'\nfunction show(clock){ return clock() }\n"
+        path = self.project / "View.tsx"
+        path.write_text(source)
+        result = self.hook(
+            "PostToolUse",
+            {
+                "tool_name": "Write",
+                "tool_input": {"path": str(path), "text": source},
+            },
+        )
+        self.assertIn("no-dead-imports", result)
+
     def test_manifest_matches_core_generated_claude_hooks(self):
         result = subprocess.run(
             [

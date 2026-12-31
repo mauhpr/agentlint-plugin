@@ -70,17 +70,22 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.18.5** plugin release, use AgentLint 2.18.5 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.19.0** plugin release, use AgentLint 2.19.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.18.5` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.19.0` selects that interpreter.
 
 The file-write guard allows read-only AWK filters such as `awk 'NR>1 && /ready/' input`.
 If the AWK action redirects output, the denial identifies the destination.
+
+Certainty describes the evidence behind a finding. Severity controls enforcement.
+An unresolved write can still block a command. Use
+`agentlint ci --staged --rule-coverage --format json` to see individual
+[verified facts and analysis gaps](https://mauhpr.github.io/agentlint/ci/#what-a-result-establishes).
 
 Use `agentlint evidence --session-id SESSION` to check why a test earned
 no receipt. Node and Python unittest can exit successfully when every case

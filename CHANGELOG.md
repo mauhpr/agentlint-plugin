@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.19.0 (2026-12-30) — Explain what a guard established
+
+Use with AgentLint 2.19.0 or newer. Update the Python engine separately.
+
+- Show how to read the certainty attached to an intervention and inspect the supporting facts locally.
+- Exercise both an identified file copy and an unresolved substitution through the packaged hooks. A read-only command still passes.
+- Check that a component parameter cannot hide an unused import of the same name.
+
 ## v2.18.5 (2026-12-30) — Hook decisions for local reads and protected writes
 
 Use with AgentLint 2.18.5 or newer. Update the Python engine separately.
