@@ -4,7 +4,7 @@
 
 This plugin connects [AgentLint](https://github.com/mauhpr/agentlint) to Claude Code's supported Bash, Write, and Edit hooks. It also adds three specialist agents, four slash commands, and an optional MCP connection.
 
-AgentLint checks proposed actions, returns findings to Claude, and can deny pre-tool actions with ERROR findings. Many risky operations warn by default; stricter security and infrastructure packs are opt-in. [See exactly what is covered](https://mauhpr.github.io/agentlint/coverage/).
+AgentLint checks proposed actions, returns findings to Claude, and can deny pre-tool actions with ERROR findings. Many risky operations warn by default; the active policy and detected packs determine which checks run. [See exactly what is covered](https://mauhpr.github.io/agentlint/coverage/).
 
 [Quickstart](https://mauhpr.github.io/agentlint/quickstart/) · [Claude Code guide](https://mauhpr.github.io/agentlint/agents/claude/) · [Rules](https://mauhpr.github.io/agentlint/rules/) · [Plugin changelog](CHANGELOG.md)
 
@@ -12,13 +12,14 @@ AgentLint checks proposed actions, returns findings to Claude, and can deny pre-
 
 Requires Python 3.11+ and Claude Code.
 
-1. Install the Python package with [uv](https://docs.astral.sh/uv/getting-started/installation/) or pipx:
+1. Install the engine with [uv](https://docs.astral.sh/uv/getting-started/installation/) or pipx. The bundled `.mcp.json` registers `agentlint-mcp`, so include its dependencies for a working MCP connection.
 
    ```bash
-   uv tool install agentlint
+   uv tool install "agentlint[mcp]"
+   agentlint --version
    ```
 
-   Or use `pipx install agentlint`. For the bundled MCP tools as well as hooks, install `"agentlint[mcp]"` instead of `agentlint`.
+   For pipx use `pipx install "agentlint[mcp]"`. The hooks only need the base package. If you install just `agentlint`, the host can report an MCP startup failure even when the hooks work.
 
 2. Add the marketplace and install the plugin:
 
@@ -52,21 +53,35 @@ Claude can revise the proposal to read from the environment. AgentLint checks it
 
 AgentLint provides feedback. It does not automatically rewrite your code.
 
-## Agents and commands
+## Four slash commands
 
-| You want to… | Use |
-|--------------|-----|
-| Investigate codebase security issues | `/agentlint:security-audit` |
-| Diagnose configuration and hooks | `/agentlint:doctor` |
-| Propose fixes for common findings, then apply with your confirmation | `/agentlint:fix` |
-| Inspect coverage, effective policy, and session activity | `/agentlint:lint-status` |
-| Review observed edits, test results and intervention outcomes | `/agentlint:lint-session` |
-| Preview local changes and missing verification | `/agentlint:lint-impact` |
-| Inspect or adjust project policy | `/agentlint:lint-config` |
+| Command | What it shows |
+|---------|---------------|
+| `/agentlint:lint-status` | Hook coverage, effective policy and session activity |
+| `/agentlint:lint-config` | Active configuration and proposed policy edits |
+| `/agentlint:lint-impact` | Local changes and missing verification |
+| `/agentlint:lint-session` | Observed edits, test results and intervention outcomes |
 
-The first three are agent definitions. The remaining entries are slash commands. Review proposed fixes before approving them. The plugin's agent definitions include their own pre-tool hooks.
+## Three specialist agents
 
-The plugin also registers the `agentlint-mcp` server when its optional dependencies are installed. MCP checks are on demand and advisory; native hooks supply enforcement. [MCP setup](https://mauhpr.github.io/agentlint/agents/mcp-hosts/) · [MCP tools](https://mauhpr.github.io/agentlint/mcp/)
+Ask Claude to use a specialist by name, or pick its scoped name in the
+`@` menu. For example, ask “Use the AgentLint doctor to check why my last
+Claude hook was never observed. Report what you find before editing settings.”
+
+| Agent | Task |
+|-------|------|
+| [doctor](agents/doctor.md) | Diagnose configuration and hooks |
+| [security-audit](agents/security-audit.md) | Review potential security issues without displaying credential values |
+| [fix](agents/fix.md) | Propose corrections and wait for confirmation before editing |
+
+[Claude Code's plugin subagent documentation](https://code.claude.com/docs/en/sub-agents)
+says that hooks declared in a plugin agent's frontmatter are ignored.
+Check the session-wide [hook manifest](hooks/hooks.json) and verify the
+child's actual tool calls. A parent heartbeat alone cannot prove coverage.
+
+The optional MCP tools give advice on demand. Native pre-tool hooks can
+enforce a decision. See [MCP setup](https://mauhpr.github.io/agentlint/agents/mcp-hosts/)
+and [MCP tools](https://mauhpr.github.io/agentlint/mcp/).
 
 ## Moving to AgentLint 3
 
@@ -97,158 +112,26 @@ then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==3.0.1` selects that interpreter.
+`uv tool install --python 3.14 --reinstall "agentlint[mcp]==3.0.1"` selects that interpreter.
 
-The file-write guard allows read-only AWK filters such as `awk 'NR>1 && /ready/' input`.
-If the AWK action redirects output, the denial identifies the destination.
+## Check a change before review
 
-Certainty describes the evidence behind a finding. Severity controls enforcement.
-An unresolved write can still block a command. Use
-`agentlint ci --staged --rule-coverage --format json` to see individual
-[verified facts and analysis gaps](https://mauhpr.github.io/agentlint/ci/#what-a-result-establishes).
+Run these from the project root. They inspect local state without starting
+the configured test suites or hosted jobs.
 
-Use `agentlint evidence --session-id SESSION` to check why a test earned
-no receipt. Node and Python unittest can exit successfully when every case
-was skipped. Playwright with `--pass-with-no-tests` needs a positive terminal
-summary or a structured report. A failed rerun restores the commit reminder
-for edits that lose their last matching pass.
+```bash
+agentlint impact --staged
+agentlint evidence --explain
+agentlint report --summary --last
+```
 
-The hook recognizes `java -cp . -version` and a quoted literal comparison
-such as `test "$(readlink link)" = "file.txt"`. A copy, a redirect or an
-unknown substitution still receives a write check.
+- [Change impact](https://mauhpr.github.io/agentlint/impact/) shows affected components, the checks still needed and why previous results may be stale. For committed changes use `agentlint impact --diff origin/main...HEAD` with the correct base.
+- [Session review](https://mauhpr.github.io/agentlint/session-review/) distinguishes observed edits from pre-existing changes and reports passed, failed, skipped and unknown tests. A missing review means the session could not be established.
+- [CI](https://mauhpr.github.io/agentlint/ci/) explains which files and rules were evaluated, which checks read the checkout and when `{file.snapshot}` is appropriate. Run `agentlint ci --staged --rule-coverage` in a trusted project to inspect these details. This scan can execute configured project checks.
 
-For a browser run such as `uv --directory ui run --quiet npx playwright test`,
-check the selected checkout and exit status in `agentlint evidence`. Missing
-status or ambiguous nested launches leave the commit reminder active.
-Ignored, untracked files in known test report directories no longer count
-as source edits. Tracked changes in those directories still count.
-
-When reviewing JSX, check the collection that reaches the screen. Filtering can leave
-no rows even when the input was nonempty. The heading check recognizes
-opposite tests of the same flag. The Python pack identifies local async
-contracts. Review the caller before changing a method's signature.
-
-When a JavaScript or TypeScript handler moves into a called helper, inspect
-the original site, the call and the possible replacement. The warning stays
-visible. A review with one shared feature still lists unmatched files
-separately. [Review scope and analysis](https://mauhpr.github.io/agentlint/ci/)
-
-In 2.18.0, `agentlint report --summary --last` separates completed writes,
-pre-existing changes and unattributed edits. Use `--session-id SESSION` in
-place of `--last` when several sessions share a worktree. The latest review
-stays available after Stop. `agentlint feedback ID --last --outcome false-positive`
-records your assessment locally without changing enforcement.
-[Session review and privacy](https://mauhpr.github.io/agentlint/session-review/)
-
-The engine recognizes wrapped pytest, unittest, Playwright and Cypress runs.
-Register custom browser scripts under `evidence.test_commands` or use exact
-`evidence.suites` for project coverage. A passing text summary alone leaves
-the result unverified. Use `agentlint ci --last` to focus on current changes
-and `--show-all` to expand the report.
-
-For an ambiguous grouped test, use `agentlint evidence --session-id SESSION`
-to check the checkout, revision, command label, exit status and reason.
-Run each suite separately when its result cannot be attributed. If a
-session write fails, follow the storage notice, retry and verify recent
-work. A missing safety decision blocks the proposed action.
-
-For a committed range, `agentlint ci --review-scope --diff origin/main...HEAD`
-shows every finding, a component inventory and the tip's first-parent
-changes. Check deployment boundaries before splitting a review.
-
-Run `/agentlint:lint-impact` to preview edits. For a committed PR, use
-`agentlint impact --diff origin/main...HEAD` against its immediate target.
-Define `evidence.requirements` in the project to request exact suites and
-named human reviews. Inspect missing results with `agentlint evidence --explain`.
-Use `agentlint verify -- COMMAND` only for an explicitly reviewed suite.
-
-For session evidence, use `agentlint impact --session-id SESSION --adapter claude`.
-Add `--agent-id WORKER` to narrow observed writes. An earlier pass can be
-stale after an edit or a change of checkout. Check the latest outcome,
-the reason and the next suggested step before running another suite.
-
-The [impact guide](https://mauhpr.github.io/agentlint/impact/) explains how
-to supply a CI forecast, review reruns and measure the next ten PRs privately.
-
-With the quality pack enabled, 2.16.4 warns when an edit empties an active
-Python guard, exception handler or cleanup block. It also checks JavaScript
-and TypeScript `catch` and `finally`, Kotlin `catch` and `finally`, and Swift
-`catch` and `defer`. Review both locations when a handler may have moved.
-The security pack recognizes literal read modes on imported `gzip.open` and
-`tarfile.open`. Writes, archive extraction and unresolved modes still require review.
-
-With the security pack enabled, 2.16.3 checks a literal Python file read and
-`test "$(git rev-parse HEAD)" = "$expected"` independently in the same shell
-request. Python writes and output redirects to maintained paths still trigger
-the guard. An unsupported command substitution in these checks gets a line
-and column without exposing its arguments.
-
-With the quality pack enabled, core 2.16.2 checks `.mjs`, `.cjs`, `.mts` and `.cts`
-files for removed handlers, large changes, unused imports and naming conventions.
-The engine installs Tree-sitter and its JavaScript and TypeScript grammars.
-It compares handlers in their enclosing functions and ignores comment examples.
-Python warnings can also show a call's old and new locations when it moves
-outside a `try` block.
-
-The hook keeps exact tool returns in history without repeating the prompt.
-Streaming commands can still be running. Check `agentlint status --history`
-for the last observation and inspect the host for any live approval request.
-
-Use `agentlint ci --staged --rule-coverage` to see which checks ran by suffix.
-For stacked changes, [review scope](https://mauhpr.github.io/agentlint/ci/#compare-an-assembled-stack)
-shows ungrouped paths and can compare explicit PR tips with `--stack-parent REF`.
-
-Core 2.16.1 checks Python expressions and SQL clauses before flagging a
-message beginning with “Update”. Both Write and Edit keep blocking unsafe
-interpolation in database calls.
-
-With 2.16.1 the shell checks recognize quoted search patterns, read-only
-Python heredocs and complete runtime credential lookups. File redirects and
-embedded credentials still receive independent checks. A test script can
-save `rc=$?` immediately, display the log with `tail` and finish with
-`exit "$rc"`. An unchecked pipeline cannot prove a pass.
-
-Syntax errors can include the nearest project's Python requirement and
-a suggested retry. For sessions spanning worktrees, run
-`agentlint status --diagnostics --json` to see the overall file count and
-the projects contributing files in this worktree.
-
-Core 2.16.0 scopes test reminders to configured projects. Declare exact
-repository-root commands under `evidence.suites` for shared modules or
-multi-project suites. Use `agentlint evidence --session-id SESSION` to see
-which changes still need tests. A command with unknown scope preserves the
-reminder. The plugin never runs suggested tests automatically.
-
-Denials show the running engine version, adapter and a decision ID. For a
-local synthetic example, add `--replay-sample` to the engine's
-`check --diagnostic-bundle PATH` command. The packaged hooks leave this off.
-
-Read-only AWK comparisons and stderr diagnostics are allowed. Redirects to
-maintained files still trigger the write guard. The two size rules keep
-their filename defaults. Opt in to Swift and Android test directories with
-`rules.exempt_native_test_roots: true` in the engine configuration.
-
-The engine uses Python syntax for bare handlers, wildcard imports and SQL
-interpolation. The guard check shows the original line and the enclosing
-scope of a removed Python guard. Per-rule settings take precedence over
-global defaults.
-
-The engine checks deterministic edits against the same proposed file as writes.
-Directory-specific packs apply only in their configured scope. When the exact edit
-is unclear, the hook reports that file checks are pending and verifies the result
-after the tool runs. CI keeps all errors, fails on invalid policy and requires
-error-level external commands to finish by default. Use `--require-complete`
-to require all analysis or `--format json` for findings and incomplete checks.
-
-CI identifies each external check's input and accepts `{file.snapshot}` for
-checks that need staged or committed bytes. Use
-`agentlint evidence --session-id SESSION` for run outcomes and reasons, and
-`agentlint status --diagnostics --session-id SESSION` for all paths grouped by
-agent in this worktree. Approval notices identify earlier observations and
-resolved requests. Only act if the host still shows a pending prompt. If an older
-resolved engine lacks passive observation,
-the resolver reports unknown activity visibility and requests an upgrade. Existing
-policy checks still execute with their original output and exit status.
+An earlier approval observation can be stale. Check the host before
+clicking or retrying. See [diagnostics](https://mauhpr.github.io/agentlint/diagnostics/)
+for the engine version, adapter and decision details.
 
 See the [plugin changelog](CHANGELOG.md) for packaging changes and the [core changelog](https://github.com/mauhpr/agentlint/blob/main/CHANGELOG.md) for rule, adapter, and CLI changes.
 
@@ -278,7 +161,11 @@ survival and execution remain controlled by Claude Code.
 
 ## Make it fit your project
 
-The policy lives in `agentlint.yml`. Start with core defaults, then enable the packs and conventions you need.
+Run `agentlint status --summary` to identify the active policy. The project
+file can be `agentlint.yml`, `agentlint.yaml` or `.agentlint.yml`, in that
+order. Edit the existing file. On 3.0.1, `init` can overwrite an existing
+file and `setup` can create a second file with higher priority. The plugin
+works with defaults when no policy exists.
 
 For shared local policy, set `AGENTLINT_WORKSPACE_CONFIG` in the environment that starts Claude Code; see the [workspace configuration reference](https://mauhpr.github.io/agentlint/configuration/#workspace-policy).
 Use [approvals and evidence](https://mauhpr.github.io/agentlint/approvals-and-evidence/) for human-issued grants, hash-bound fixture-copy approvals, and verification receipts.
@@ -315,7 +202,7 @@ preserve the engine's output and exit code.
 | A hook times out | Use diagnostics to identify the slow rule or external CLI; inspect the event timeouts above |
 
 Use the matching local engine. The plugin launches installed commands only.
-It has no downloads, telemetry, model or delivery client. A host receives
+The resolver performs no downloads, model calls or telemetry. A host receives
 hook results and controls its own logs. Review project commands and Python
 extensions before enabling them. They run with direct networking denied on
 [supported systems](https://mauhpr.github.io/agentlint/offline/) and

@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Auto-fix common AgentLint violations in the codebase
+description: Propose fixes for AgentLint findings and apply confirmed edits
 hooks:
   PreToolUse:
     - matcher: "Bash|Edit|Write"
@@ -10,24 +10,24 @@ hooks:
           timeout: 5
 ---
 
-You are an auto-fix agent for common AgentLint violations.
+Prepare fixes for confirmed AgentLint findings. Keep unrelated changes intact.
 
 ## Steps
 
 1. **Check current status:**
-   Run `agentlint status` to see the current session state and active rules.
+   In a trusted checkout, run `"${CLAUDE_PLUGIN_ROOT}/bin/resolve-and-run.sh" status --project-dir "$CLAUDE_PROJECT_DIR"` to see the current session and active rules.
 
 2. **Scan for fixable violations:**
    For each violation type below, search the project files and propose fixes:
 
-   - **no-debug-artifacts**: Find and remove leftover debug statements:
+   - **no-debug-artifacts**: Confirm these are leftover debugging statements before proposing removal. Preserve intentional CLI output and logging:
      - `console.log(`, `console.debug(`, `console.warn(` (JS/TS)
      - `print(` debugging statements, `breakpoint()` (Python)
      - `debugger` statements (JS/TS)
 
-   - **a11y-image-alt**: Find `<img>` tags without `alt` attributes and add descriptive alt text based on context (image filename, surrounding text).
+   - **a11y-image-alt**: For images lacking `alt`, describe their purpose from context. Use empty alt text for decorative images. Ask for context if the purpose is unclear.
 
-   - **a11y-form-labels**: Find `<input>`, `<select>`, `<textarea>` elements without associated `<label>` elements and add appropriate labels.
+   - **a11y-form-labels**: Check visible controls for an accessible name, including implicit labels and ARIA references. Avoid duplicate labels.
 
    - **no-todo-left**: Find TODO, FIXME, HACK, and XXX comments. For each one:
      - Show the comment and surrounding context

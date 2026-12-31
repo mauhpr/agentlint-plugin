@@ -1,37 +1,17 @@
-# AgentLint Configuration
-# Docs: https://github.com/mauhpr/agentlint
+# Project policy for the AgentLint plugin repository.
+# https://mauhpr.github.io/agentlint/configuration/
 
 stack: auto
+severity: standard
 
-severity: standard  # strict | standard | relaxed
+# For a fixed selection, list every stack pack you want. A nonempty
+# list replaces detection. The core packs still load unless excluded.
+# packs: [python, security]
 
-packs:
-  - universal
-  - quality            # Always active: commit format, dead imports, error handling, self-review
-  # - python          # Auto-detected from pyproject.toml / setup.py
-  # - frontend        # Auto-detected from package.json
-  # - react           # Auto-detected from react in dependencies
-  # - seo             # Auto-detected from SSR/SSG framework
-  # - security        # Opt-in: blocks Bash file writes, network exfiltration
-  # - autopilot       # Opt-in: production guard, cloud/infra safety
-  # - mypack          # Custom packs: add name here + set custom_rules_dir below
+# Uncomment the entire block to try an override.
+# rules:
+#   max-file-size:
+#     limit: 300
 
-rules: {}
-  # Override individual rules:
-  # no-secrets:
-  #   enabled: false
-  # max-file-size:
-  #   limit: 300
-  #
-  # CLI integration — run any external tool on PostToolUse:
-  # cli-integration:
-  #   commands:
-  #     - name: ruff
-  #       on: ["Write", "Edit"]
-  #       glob: "**/*.py"
-  #       command: "ruff check {file.path} --output-format=concise"
-  #       timeout: 10
-  #       severity: warning
-
-# custom_rules_dir: .agentlint/rules/
-# Custom rules with pack = "mypack" activate when "mypack" is listed in packs above
+# Install project tools before enabling them. Check command inputs and
+# offline behavior at https://mauhpr.github.io/agentlint/guides/run-linters/

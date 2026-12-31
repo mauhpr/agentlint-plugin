@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -369,6 +370,28 @@ class HookTests(unittest.TestCase):
         (nested / "test.py").write_text("old = 1\n")
         self.assertEqual(check(proposal, 0)["decision"], "allow")
         self.assertEqual((nested / "test.py").read_text(), "old = 1\n")
+
+    def test_readme_lists_only_registered_slash_commands(self):
+        readme = (ROOT / "README.md").read_text()
+        commands = {p.stem for p in (ROOT / "commands").glob("*.md")}
+        self.assertEqual(set(re.findall(r"/agentlint:([\w-]+)", readme)), commands)
+        for path in (ROOT / "agents").glob("*.md"):
+            self.assertIn(f"[{path.stem}](agents/{path.name})", readme)
+            self.assertNotIn(f"/agentlint:{path.stem}", readme)
+
+    def test_example_policy_detects_project_packs(self):
+        (self.project / "agentlint.yml").write_text((ROOT / "agentlint.yml").read_text())
+        (self.project / "pyproject.toml").write_text("")
+        result = subprocess.run(
+            [str(ROOT / "bin/resolve-and-run.sh"), "status", "--project-dir", str(self.project),
+             "--json", "--section", "policy"],
+            env=self.env, cwd=self.project, text=True, capture_output=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        policy = json.loads(result.stdout)["policy"]
+        self.assertEqual(policy["packs_source"], "detected")
+        self.assertIn("python", policy["packs"])
+        self.assertEqual(policy["severity"], "standard")
 
     def test_portable_readme_example(self):
         args = ["check", "--adapter", "generic", "--event", "pre_tool_use",
