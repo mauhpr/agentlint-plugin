@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.0.2 (2026-12-31) — Policy-aware setup and diagnostics
+
+Use with AgentLint 3.0.2 or newer. Update the Python engine separately.
+
+- Check the active configuration in `/agentlint:lint-config` before proposing an edit. Preserve workspace defaults, locked rules and existing policy files.
+- Explain the difference between native checks, the three specialist agents, the four commands and the optional MCP tools. Include the engine's MCP dependencies for the bundled server.
+- Document how to verify observed hook coverage, including child tool calls. Keep one hook installation per scope to avoid duplicate events.
+- Exercise configuration lookup, command resolution and the policy examples against the matching release.
+
 ## v3.0.1 (2026-12-31) — Local snapshot and policy compatibility
 
 Use with AgentLint 3.0.1 or newer. Update the Python engine separately.

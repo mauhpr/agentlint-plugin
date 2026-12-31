@@ -215,6 +215,7 @@ class ResolverTests(unittest.TestCase):
         project = str(self.root / "test project")
         for name, args in (
             ("lint-status", ["status", "--project-dir", project]),
+            ("lint-config", ["status", "--summary", "--project-dir", project]),
             ("lint-session", ["report", "--summary", "--last", "--format", "json",
                               "--project-dir", project]),
             ("lint-impact", ["impact", "--project-dir", project, "--json"]),
