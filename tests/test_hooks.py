@@ -98,6 +98,63 @@ class HookTests(unittest.TestCase):
         )
         self.assertIn("no-dead-imports", result)
 
+    def test_legacy_cloud_settings_cannot_reenable_delivery(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [security]\nagentchute:\n  enabled: true\n"
+        )
+        trace = self.project / "audit"
+        queue = self.project / "queue"
+        # Only the trusted test launcher installs the audit hook. The resolver
+        # must ignore checkout import paths before handing control to it.
+        probe = self.project / "audit bin"
+        probe.mkdir()
+        shim = probe / "agentlint"
+        real = shutil.which("agentlint")
+        shim.write_text(
+            "#!/bin/sh\n"
+            "test -z \"$PYTHONPATH\" || exit 3\n"
+            f"export PYTHONPATH={shlex.quote(str(probe))}\n"
+            f"exec {shlex.quote(real)} \"$@\"\n"
+        )
+        shim.chmod(0o700)
+        (probe / "sitecustomize.py").write_text(
+            "import os, sys\n"
+            "def record(text):\n"
+            "    with open(os.environ['TEST_AUDIT'], 'a') as f:\n"
+            "        print(text, file=f)\n"
+            "def audit(event, args):\n"
+            "    if event.startswith('socket.'):\n"
+            "        record(event)\n"
+            "        raise RuntimeError('unexpected network operation')\n"
+            "record('started')\n"
+            "sys.addaudithook(audit)\n"
+        )
+        self.env.update(
+            PATH=str(probe) + os.pathsep + self.env["PATH"],
+            PYTHONPATH=str(self.project),
+            TEST_AUDIT=str(trace),
+            AGENTCHUTE_ENABLED="true",
+            AGENTCHUTE_LICENSE_KEY="ac_team_test_only",
+            AGENTCHUTE_API_URL="https://example.invalid",
+            AGENTLINT_AGENTCHUTE_QUEUE_DIR=str(queue),
+        )
+        payload = {
+            "session_id": "offline",
+            "tool_name": "Bash",
+            "tool_input": {"command": "cp input maintained.py"},
+        }
+        self.assertEqual(self.hook("PermissionRequest", payload, passive=True), "")
+        self.assertIn("no-bash-file-write", self.hook("PreToolUse", payload))
+        self.assertEqual(trace.read_text().splitlines(), ["started", "started"])
+        self.assertFalse(queue.exists())
+
+    def test_mcp_entry_point_ignores_checkout_import_paths(self):
+        mcp = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]["agentlint"]
+        self.assertEqual(mcp["command"], "agentlint-mcp")
+        self.assertEqual(mcp["env"]["PYTHONPATH"], "")
+        self.assertEqual(mcp["env"]["PYTHONHOME"], "")
+        self.assertEqual(mcp["env"]["PYTHONSAFEPATH"], "1")
+
     def test_manifest_matches_core_generated_claude_hooks(self):
         result = subprocess.run(
             [

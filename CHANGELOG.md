@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.20.0 (2026-12-30) — Local hooks with a single observation process
+
+Use with AgentLint 2.20.0 or newer. Update the Python engine separately.
+
+- Start the installed engine once per passive observation. Keep command output, denial status and missing-engine errors visible without replaying an event.
+- Clear Python import path overrides for console scripts and module fallbacks. Respect disabled user sites and put a trusted engine on PATH.
+- Remove connected setup instructions. Upgrade the engine to apply the local execution boundary. Project checks and Python rules require macOS or Linux support for offline execution.
+
 ## v2.19.0 (2026-12-30) — Explain what a guard established
 
 Use with AgentLint 2.19.0 or newer. Update the Python engine separately.

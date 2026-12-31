@@ -4,153 +4,253 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
+import venv
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RESOLVER = ROOT / "bin/resolve-and-run.sh"
+PAYLOAD = '{"tool_input":{"command":"native payload"}}\n\n'
+OBSERVE = ("observe", "--event", "PermissionRequest", "--project-dir", "with spaces")
+UNKNOWN = (
+    "Usage: agentlint [OPTIONS] COMMAND [ARGS]...\n\nError: No such command 'observe'."
+)
+# Count every interpreter and console script, including any help-only probes.
+LAUNCHES = {
+    "path": ["agentlint"],
+    "local": ["agentlint"],
+    "uv": ["agentlint"],
+    "sysconfig": ["python3", "agentlint"],
+    "python3": ["python3"],
+    "python": ["python"],
+    "fallback": ["python3", "python"],
+}
 FAKE_ENGINE = r"""
 import json
 import os
 from pathlib import Path
 import sys
 
+if os.environ.get("FAKE_REQUIRE_NO_USER_SITE") and not sys.flags.no_user_site:
+    sys.exit("Python user site was re-enabled")
+if Path(sys.argv[0]).name == "agentlint":
+    with open(os.environ["FAKE_LAUNCHES"], "a") as launches:
+        launches.write("agentlint\n")
 args = sys.argv[1:]
-if Path(sys.argv[0]).name in {"python", "python3"}:
-    if args[:1] == ["-c"]:
-        print(os.environ.get("FAKE_SCRIPTS", ""))
-        sys.exit(0)
-    if args == ["-m", "agentlint", "--help"]:
-        sys.exit(0 if os.environ.get("FAKE_MODULE") == "1" else 1)
-    args = args[2:]
-data = sys.stdin.read()
+call = json.dumps({"args": args, "stdin": sys.stdin.read()})
 with open(os.environ["FAKE_CALLS"], "a") as log:
-    log.write(json.dumps({"args": args, "stdin": data}) + "\n")
-if args == ["observe", "--help"]:
-    sys.exit(0 if os.environ.get("FAKE_OBSERVER") == "1" else 2)
-if args[:1] == ["observe"] and os.environ.get("FAKE_OBSERVER") != "1":
-    print("unsupported observe", file=sys.stderr)
+    log.write(call + "\n")
+if args[:1] == ["observe"] and os.environ.get("FAKE_LEGACY"):
+    print('{"hookSpecificOutput":{"permissionDecision":"allow"}}')
+    print(os.environ["FAKE_LEGACY"], file=sys.stderr)
     sys.exit(2)
-print(json.dumps({"args": args, "stdin": data}))
+if os.environ.get("FAKE_STDERR"):
+    print(os.environ["FAKE_STDERR"], file=sys.stderr)
+print(call + "\n")
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
 
 
 class ResolverTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="agentlint resolver ")
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+    def install(self, location):
+        temp = tempfile.TemporaryDirectory(prefix="agentlint resolver ")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.home = self.root / "home"
         self.home.mkdir()
         self.log = self.root / "calls.jsonl"
-        self.env = {
-            **os.environ,
-            "HOME": str(self.home),
-            "PATH": str(self.bin),
-            "FAKE_CALLS": str(self.log),
-            "FAKE_SCRIPTS": "",
-            "FAKE_MODULE": "0",
-            "FAKE_OBSERVER": "1",
-            "FAKE_EXIT": "0",
+        self.launches = self.root / "launches"
+        binaries = {
+            "path": self.bin / "agentlint",
+            "local": self.home / ".local/bin/agentlint",
+            "uv": self.home / ".local/share/uv/tools/agentlint/bin/agentlint",
         }
+        if location in binaries:
+            self.install_binary(binaries[location])
+        elif location == "sysconfig":
+            self.install_binary(self.install_python("python3") / "bin/agentlint")
+        elif location == "fallback":
+            self.install_python("python3")
+            self.install_python("python", module=True)
+        elif location in ("python3", "python"):
+            self.install_python(location, module=True)
+        else:
+            self.assertEqual(location, "missing")
 
-    def install(self, path):
+    def install_binary(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"#!{sys.executable}\n" + FAKE_ENGINE)
         path.chmod(0o700)
 
-    def run_resolver(self, *args):
+    def install_python(self, name, *, module=False):
+        # Keep the actual interpreter and sysconfig scripts off PATH. The
+        # shim counts launches and execs Python without touching event stdin.
+        prefix = self.root / f"{name} environment"
+        venv.EnvBuilder(symlinks=True).create(prefix)
+        shim = self.bin / name
+        shim.write_text(
+            "#!/bin/sh\n"
+            f'echo {name} >> "$FAKE_LAUNCHES"\n'
+            f'exec {shlex.quote(str(prefix / "bin/python"))} -B "$@"\n'
+        )
+        shim.chmod(0o700)
+        if module:
+            package = next(prefix.glob("lib/python*/site-packages")) / "agentlint"
+            package.mkdir()
+            (package / "__init__.py").touch()
+            (package / "__main__.py").write_text(FAKE_ENGINE)
+        return prefix
+
+    def run_resolver(self, *args, **settings):
+        self.launches.write_text("")
+        self.log.write_text("")
         return subprocess.run(
             ["/bin/sh", str(RESOLVER), *args],
-            input="native payload",
+            cwd=self.root,
+            input=PAYLOAD,
             text=True,
             capture_output=True,
-            env=self.env,
+            env={
+                "HOME": str(self.home),
+                "PATH": str(self.bin),
+                "FAKE_CALLS": str(self.log),
+                "FAKE_LAUNCHES": str(self.launches),
+                **settings,
+            },
             check=False,
         )
 
-    def calls(self):
-        return [json.loads(line) for line in self.log.read_text().splitlines()]
+    def assert_single_call(self, location, args):
+        self.assertEqual(self.launches.read_text().splitlines(), LAUNCHES[location])
+        call = json.dumps({"args": list(args), "stdin": PAYLOAD})
+        self.assertEqual(self.log.read_text(), call + "\n")
+        return call + "\n\n"
 
-    def test_all_install_locations_forward_policy_arguments_stdin_and_exit(self):
-        for location in ("path", "local", "uv", "sysconfig", "python3", "python"):
+    def test_console_and_module_resolution_keep_python_paths_out_of_the_checkout(self):
+        for location in LAUNCHES:
             with self.subTest(location=location):
-                # Each subtest gets a fresh resolver environment.
-                self.setUp()
-                if location == "path":
-                    self.install(self.bin / "agentlint")
-                elif location == "local":
-                    self.install(self.home / ".local/bin/agentlint")
-                elif location == "uv":
-                    self.install(
-                        self.home / ".local/share/uv/tools/agentlint/bin/agentlint"
-                    )
-                elif location == "sysconfig":
-                    self.install(self.bin / "python3")
-                    scripts = self.root / "scripts with spaces"
-                    self.install(scripts / "agentlint")
-                    self.env["FAKE_SCRIPTS"] = str(scripts)
-                else:
-                    self.install(self.bin / location)
-                    self.env["FAKE_MODULE"] = "1"
-                self.env["FAKE_EXIT"] = "7"
-                args = ("check", "--project-dir", "project with spaces")
-                result = self.run_resolver(*args)
-                self.assertEqual(result.returncode, 7, result.stderr)
-                self.assertEqual(
-                    json.loads(result.stdout),
-                    {"args": list(args), "stdin": "native payload"},
+                self.install(location)
+                (self.root / "sitecustomize.py").write_text(
+                    "import sys\nprint('unexpected checkout import', file=sys.stderr)\n"
                 )
-                self.assertEqual(len(self.calls()), 1)
+                result = self.run_resolver("check", PYTHONPATH=str(self.root))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("unexpected checkout import", result.stderr)
+                self.assertEqual(result.stdout, self.assert_single_call(location, ("check",)))
 
-    def test_supported_observer_probe_does_not_consume_payload(self):
-        self.install(self.bin / "agentlint")
-        result = self.run_resolver("observe", "--event", "PermissionRequest")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            self.calls(),
-            [
-                {"args": ["observe", "--help"], "stdin": ""},
-                {
-                    "args": ["observe", "--event", "PermissionRequest"],
-                    "stdin": "native payload",
-                },
-            ],
-        )
+    def test_module_fallback_honors_disabled_user_site_in_both_interpreters(self):
+        for location in ("python3", "python", "fallback"):
+            with self.subTest(location=location):
+                self.install(location)
+                result = self.run_resolver(
+                    *OBSERVE, PYTHONNOUSERSITE="1", FAKE_REQUIRE_NO_USER_SITE="1"
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, self.assert_single_call(location, OBSERVE))
+
+    def test_policy_preserves_output_and_exit_even_for_unknown_command(self):
+        for location in LAUNCHES:
+            with self.subTest(location=location):
+                self.install(location)
+                args = ("check", "--event", "PreToolUse", "--project-dir", "with spaces")
+                result = self.run_resolver(*args, FAKE_EXIT="2", FAKE_STDERR=UNKNOWN)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stderr, UNKNOWN + "\n")
+                self.assertEqual(result.stdout, self.assert_single_call(location, args))
+
+    def test_supported_observer_forwards_host_output_without_probes(self):
+        for location in LAUNCHES:
+            with self.subTest(location=location):
+                self.install(location)
+                result = self.run_resolver(*OBSERVE, FAKE_STDERR="observer notice")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "observer notice\n")
+                self.assertEqual(result.stdout, self.assert_single_call(location, OBSERVE))
 
     def test_old_engine_abstains_for_observer_only(self):
-        self.install(self.bin / "agentlint")
-        self.env["FAKE_OBSERVER"] = "0"
-        result = self.run_resolver("observe", "--event", "PermissionRequest")
+        for location in LAUNCHES:
+            with self.subTest(location=location):
+                self.install(location)
+                result = self.run_resolver(*OBSERVE, FAKE_LEGACY=UNKNOWN)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("upgrade", result.stderr.lower())
+                self.assertIn("unknown", result.stderr.lower())
+                self.assertNotIn("native payload", result.stderr)
+                self.assertNotIn("Usage:", result.stderr)
+                self.assert_single_call(location, OBSERVE)
+                args = ("report", "--project-dir", "with spaces")
+                policy = self.run_resolver(*args, FAKE_LEGACY=UNKNOWN, FAKE_EXIT="9")
+                self.assertEqual(policy.returncode, 9)
+                self.assertEqual(policy.stdout, self.assert_single_call(location, args))
+
+    def test_plain_legacy_observer_error_also_suppresses_output(self):
+        self.install("path")
+        result = self.run_resolver(*OBSERVE, FAKE_LEGACY="unsupported observe")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertIn("upgrade", result.stderr.lower())
-        self.assertIn("unknown", result.stderr.lower())
-        self.assertNotIn("native payload", result.stderr)
-        self.assertEqual(self.calls(), [{"args": ["observe", "--help"], "stdin": ""}])
-        self.env["FAKE_EXIT"] = "9"
-        policy = self.run_resolver("check", "--event", "PreToolUse")
-        self.assertEqual(policy.returncode, 9)
-        self.assertEqual(json.loads(policy.stdout)["stdin"], "native payload")
+        self.assert_single_call("path", OBSERVE)
 
-    def test_python_module_observer_uses_the_same_capability_check(self):
-        self.install(self.bin / "python")
-        self.env["FAKE_MODULE"] = "1"
-        result = self.run_resolver("observe", "--event", "PermissionRequest")
+    def test_observer_failure_is_not_a_missing_command(self):
+        self.install("path")
+        for code, error in (
+            (2, "Invalid event"),
+            (2, ""),
+            (2, "Other Error: No such command 'observe'."),
+            (7, UNKNOWN),
+        ):
+            with self.subTest(code=code, error=error):
+                result = self.run_resolver(
+                    *OBSERVE, FAKE_EXIT=str(code), FAKE_STDERR=error
+                )
+                self.assertEqual(result.returncode, code)
+                self.assertEqual(result.stderr, error + "\n" if error else "")
+                self.assertEqual(result.stdout, self.assert_single_call("path", OBSERVE))
+
+    def test_module_exit_never_replays_policy_in_another_interpreter(self):
+        self.install("python3")
+        self.install_python("python", module=True)
+        for code in (0, 1, 2, 7, 126, 127):
+            with self.subTest(code=code):
+                result = self.run_resolver("check", FAKE_EXIT=str(code))
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(
+                    result.stdout, self.assert_single_call("python3", ("check",))
+                )
+
+    def test_incomplete_package_cannot_consume_stdin_before_fallback(self):
+        self.install("missing")
+        prefix = self.install_python("python3")
+        package = next(prefix.glob("lib/python*/site-packages")) / "agentlint"
+        package.mkdir()
+        # No __main__.py. Discovery must leave even __init__ unevaluated.
+        (package / "__init__.py").write_text(FAKE_ENGINE)
+        self.install_python("python", module=True)
+        result = self.run_resolver(*OBSERVE)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls()[0]["stdin"], "")
-        self.assertEqual(self.calls()[1]["stdin"], "native payload")
+        self.assertEqual(result.stdout, self.assert_single_call("fallback", OBSERVE))
 
-    def test_missing_engine_retains_installation_error(self):
-        result = self.run_resolver("check")
-        self.assertEqual(result.returncode, 127)
-        self.assertIn("Install", result.stderr)
+    def test_missing_engine_retains_installation_error_and_ignores_checkout(self):
+        self.install("missing")
+        for name in ("agentlint.py", "sysconfig.py"):
+            (self.root / name).write_text(FAKE_ENGINE)
+        for launches in ([], ["python3"], ["python3", "python"]):
+            with self.subTest(launches=launches):
+                if launches:
+                    self.install_python(launches[-1])
+                result = self.run_resolver("check", PYTHONPATH=str(self.root))
+                self.assertEqual(result.returncode, 127, result.stderr)
+                self.assertIn("Install", result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(self.log.read_text(), "")
+                self.assertEqual(self.launches.read_text().splitlines(), launches)
 
 
 if __name__ == "__main__":
