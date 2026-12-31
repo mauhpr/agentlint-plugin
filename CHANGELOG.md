@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.1 (2026-12-31) — Local snapshot and policy compatibility
+
+Use with AgentLint 3.0.1 or newer. Update the Python engine separately.
+
+- Use trusted local rule snapshots without a hosted account. The plugin passes the operator's snapshot directory to the installed engine.
+- Keep existing locked policy effective when old delivery settings are present. The plugin has no upload, credential setup or automatic refresh step.
+- Exercise both paths through the packaged Claude hooks and check the [offline migration guide](https://mauhpr.github.io/agentlint/offline/).
+- Recognize a legacy observer after a startup warning without replaying the event. Check the active plugin before recommending native setup to avoid duplicate hooks.
+- Exercise repeated denials and shared test evidence across workers through the installed plugin entry point.
+- Run slash-command diagnostics through the same isolated engine launcher as hooks, including installations outside the shell search path.
+
 ## v3.0.0 (2026-12-30) — Support AgentLint 3 decisions
 
 Use with AgentLint 3.0.0 or newer. Update the Python engine separately.

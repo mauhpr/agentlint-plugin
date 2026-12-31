@@ -4,7 +4,7 @@ description: Review local session edits, test activity and intervention feedback
 ---
 
 Read the most recent review with
-`agentlint report --summary --last --format json --project-dir "$CLAUDE_PROJECT_DIR"`.
+`"${CLAUDE_PLUGIN_ROOT}/bin/resolve-and-run.sh" report --summary --last --format json --project-dir "$CLAUDE_PROJECT_DIR"`.
 Describe it as the latest session in this worktree. If the user specified
 a session, replace `--last` with `--session-id` and the quoted identifier
 as a single argument. If the review is missing, say so. Do not switch sessions.

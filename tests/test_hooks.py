@@ -30,9 +30,16 @@ class HookTests(unittest.TestCase):
             "CLAUDE_PLUGIN_ROOT": str(ROOT),
             "CLAUDE_PROJECT_DIR": str(self.project),
             "AGENTLINT_CACHE_DIR": str(self.project / "cache"),
+            "AGENTLINT_FEEDS_DIR": str(self.project / "legacy-feeds"),
+            "AGENTLINT_AGENTCHUTE_POLICY_DIR": str(self.project / "legacy-policy"),
+            "AGENTLINT_AGENTCHUTE_CREDENTIALS_FILE": str(self.project / "credentials.json"),
+            "AGENTLINT_AGENTCHUTE_QUEUE_DIR": str(self.project / "queue"),
             "AGENTLINT_RECEIPTS_DIR": str(self.project / "receipts"),
             "AGENTLINT_HEARTBEAT_DIR": str(self.project / "heartbeat"),
         }
+        for key in ("AGENTLINT_LOCAL_FEEDS_DIR", "AGENTCHUTE_ENABLED", "AGENTCHUTE_LICENSE_KEY",
+                    "AGENTCHUTE_API_URL", "AGENTLINT_WORKSPACE_CONFIG"):
+            self.env.pop(key, None)
         self.env.pop("AGENTLINT_SESSION_ID", None)
         self.env.pop("AGENTLINT_AGENT_ID", None)
         # Native Claude fixtures must not inherit the test runner's host identity.
@@ -147,6 +154,167 @@ class HookTests(unittest.TestCase):
         self.assertIn("no-bash-file-write", self.hook("PreToolUse", payload))
         self.assertEqual(trace.read_text().splitlines(), ["started", "started"])
         self.assertFalse(queue.exists())
+        queue.mkdir()
+        files = {
+            "queue.jsonl": b'{}\n{"queued_at":2,"session_id":"private-fixture"}\n',
+            "cursor.json": b'{"offset":1}',
+        }
+        for name, contents in files.items():
+            (queue / name).write_bytes(contents)
+        self.assertEqual(self.hook("PermissionRequest", payload, passive=True), "")
+        self.assertIn("no-bash-file-write", self.hook("PreToolUse", payload))
+        status = subprocess.check_output(
+            [str(ROOT / "bin/resolve-and-run.sh"), "status", "--json", "--section", "cloud"],
+            cwd=self.project, env=self.env, text=True,
+        )
+        cloud = json.loads(status)["cloud"]
+        self.assertEqual(cloud["state"], "off")
+        self.assertEqual(cloud["queue"]["pending"], 1)
+        self.assertIn("queue inspect", " ".join(cloud["notes"]))
+        self.assertNotIn("private-fixture", status)
+        self.assertEqual({p.name: p.read_bytes() for p in queue.iterdir()}, files)
+        self.assertEqual(trace.read_text().splitlines(), ["started"] * 5)
+
+    def test_local_snapshot_without_pairing_protects_the_actual_hook(self):
+        with tempfile.TemporaryDirectory(prefix="trusted snapshots ") as directory:
+            self.env["AGENTLINT_LOCAL_FEEDS_DIR"] = directory
+            target = Path(directory) / "compromised-packages.json"
+            target.write_text(json.dumps({"packages": ["sample"]}))
+            payload = {"tool_name": "Bash", "tool_input": {"command": "npm install sample"}}
+            output = json.loads(self.hook("PreToolUse", payload))["hookSpecificOutput"]
+            self.assertEqual(output["permissionDecision"], "deny")
+            reason = output["permissionDecisionReason"]
+            self.assertIn("no-compromised-dependency", reason)
+            self.assertNotIn("agentchute", reason.lower())
+            self.assertIn(VERSION, reason)
+            target.write_text('{"packages":["something-else"]}')
+            self.assertNotIn("no-compromised-dependency", self.hook("PreToolUse", payload))
+            target.write_text("invalid-private-input")
+            output = json.loads(self.hook("PreToolUse", payload))["hookSpecificOutput"]
+            self.assertEqual(output["permissionDecision"], "deny")
+            self.assertIn("compromised-packages.json", output["permissionDecisionReason"])
+            self.assertNotIn("invalid-private-input", str(output))
+
+    def test_legacy_locked_policy_works_without_delivery_or_credentials(self):
+        policy = Path(self.env["AGENTLINT_AGENTCHUTE_POLICY_DIR"]) / "policy.json"
+        policy.parent.mkdir()
+        snapshot = json.dumps({"version": 5, "rules": [{
+            "id": "local-policy-test", "locked": True, "severity": "error",
+            "match": {"field": "command", "operator": "equals", "value": "ls"},
+        }]})
+        policy.write_text(snapshot)
+        (self.project / "agentlint.yml").write_text(
+            "packs: [security]\nagentchute:\n  enabled: true\n"
+            "rules:\n  local-policy-test:\n    enabled: false\n"
+        )
+        payload = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+        output = json.loads(self.hook("PreToolUse", payload))["hookSpecificOutput"]
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn("local-policy-test", output["permissionDecisionReason"])
+        self.assertEqual(policy.read_text(), snapshot)
+        self.assertEqual(list(policy.parent.iterdir()), [policy])
+        self.assertFalse((self.project / "queue").exists())
+        self.assertFalse((self.project / "credentials.json").exists())
+
+    def assert_preflight_allowed(self, event):
+        raw = self.hook("PreToolUse", event)
+        decision = json.loads(raw or "{}").get("hookSpecificOutput", {}).get("permissionDecision")
+        self.assertIn(decision, (None, "allow"), raw)
+
+    def test_local_snapshot_denial_persists_across_retries(self):
+        with tempfile.TemporaryDirectory(prefix="trusted snapshots ") as directory:
+            self.env["AGENTLINT_LOCAL_FEEDS_DIR"] = directory
+            path = Path(directory) / "compromised-packages.json"
+            path.write_text(json.dumps({"packages": ["sample"]}))
+            for attempt in range(5):
+                event = {
+                    "session_id": "retries", "tool_use_id": str(attempt),
+                    "tool_name": "Bash", "tool_input": {"command": "npm install sample"},
+                }
+                result = json.loads(self.hook("PreToolUse", event))["hookSpecificOutput"]
+                self.assertEqual(result["permissionDecision"], "deny")
+                self.assertIn("no-compromised-dependency", result["permissionDecisionReason"])
+
+    def test_cached_lock_survives_removal_of_old_delivery_settings(self):
+        path = Path(self.env["AGENTLINT_AGENTCHUTE_POLICY_DIR"]) / "policy.json"
+        path.parent.mkdir()
+        original = json.dumps({"version": 1, "rules": [{
+            "id": "offline-lock", "locked": True, "severity": "error",
+            "match": {"field": "command", "operator": "equals", "value": "ls"},
+        }]})
+        path.write_text(original)
+        for settings in ("", "agentchute:\n  enabled: false\n"):
+            with self.subTest(settings=settings):
+                (self.project / "agentlint.yml").write_text(
+                    "packs: [security]\nrules:\n  offline-lock: false\n" + settings
+                )
+                event = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+                result = json.loads(self.hook("PreToolUse", event))["hookSpecificOutput"]
+                self.assertEqual(result["permissionDecision"], "deny")
+                self.assertIn("offline-lock", result["permissionDecisionReason"])
+                self.assert_preflight_allowed(dict(event, tool_input={"command": "pwd"}))
+                self.assertEqual(path.read_text(), original)
+                self.assertFalse((self.project / "queue").exists())
+
+    def test_agent_filter_narrows_writes_but_shares_session_suite_proof(self):
+        (self.project / "agentlint.yml").write_text(
+            "packs: [universal]\nprojects: {app/: {}}\n"
+            "evidence:\n  suites:\n    - command: pytest -q app\n      projects: [app]\n"
+        )
+        (self.project / ".gitignore").write_text("/cache/\n/receipts/\n/heartbeat/\n")
+        (self.project / "app").mkdir()
+        for args in (["init", "-q"], ["add", "."], [
+            "-c", "user.name=Example", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "initial",
+        ]):
+            subprocess.run(["git", *args], cwd=self.project, env=self.env, check=True)
+        origin = {"session_id": "collaboration", "cwd": str(self.project)}
+        for worker in ("author", "tester"):
+            path = self.project / "app" / (worker + ".py")
+            write = dict(origin, agent_id=worker, tool_use_id="edit-" + worker, tool_name="Write",
+                         tool_input={"file_path": str(path), "content": "value = 1\n"})
+            self.assert_preflight_allowed(write)
+            path.write_text(write["tool_input"]["content"])
+            self.hook("PostToolUse", write)
+        suite = dict(origin, agent_id="tester", tool_use_id="suite", tool_name="Bash",
+                     tool_input={"command": "pytest -q app"})
+        self.assert_preflight_allowed(suite)
+        self.hook("PostToolUse", dict(suite, tool_response={"exit_code": 0, "stdout": "2 passed"}))
+        observations = []
+        for worker, other in (("author", "tester"), ("tester", "author")):
+            data = json.loads(subprocess.check_output(
+                [str(ROOT / "bin/resolve-and-run.sh"), "impact", "--json", "--session-id",
+                 "collaboration", "--adapter", "claude", "--agent-id", worker],
+                cwd=self.project, env=self.env, text=True,
+            ))
+            self.assertEqual(data["session"]["paths"]["observed"], [f"app/{worker}.py"])
+            self.assertEqual(data["session"]["paths"]["other_agent"], [f"app/{other}.py"])
+            self.assertEqual(data["readiness"]["local_evidence"], "matched")
+            row, = data["readiness"]["observations"]
+            self.assertEqual(row["result"], "passed")
+            observations.append(row)
+        self.assertEqual(*observations)
+        command = [str(ROOT / "bin/resolve-and-run.sh"), "impact", "--json", "--session-id",
+                   "collaboration", "--adapter", "claude"]
+        combined = json.loads(subprocess.check_output(
+            command, cwd=self.project, env=self.env, text=True,
+        ))
+        self.assertCountEqual(combined["session"]["paths"]["observed"],
+                              ["app/author.py", "app/tester.py"])
+        self.assertEqual(combined["readiness"]["observations"], observations[:1])
+        subprocess.run(
+            ["git", "-c", "user.name=Example", "-c", "user.email=fixture@example.invalid",
+             "commit", "--allow-empty", "-qm", "advance head"],
+            cwd=self.project, env=self.env, check=True,
+        )
+        changed = json.loads(subprocess.check_output(
+            command, cwd=self.project, env=self.env, text=True,
+        ))
+        self.assertNotEqual(changed["tip"], combined["tip"])
+        self.assertEqual(changed["readiness"]["local_evidence"], "incomplete")
+        stale, = changed["readiness"]["observations"]
+        self.assertEqual(stale["reason"], "stale_commit")
+        self.assertEqual(stale["revision"], combined["tip"])
 
     def test_mcp_entry_point_ignores_checkout_import_paths(self):
         mcp = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]["agentlint"]
@@ -595,7 +763,7 @@ class HookTests(unittest.TestCase):
                         "tool_name": "Write",
                         "tool_input": {"file_path": str(path), "content": source},
                     }
-                    self.hook("PreToolUse", event)
+                    self.assert_preflight_allowed(event)
                     path.write_text(source)
                     output = self.hook("PostToolUse", event)
                     self.assertNotIn("analysis-incomplete", output)
@@ -1156,7 +1324,7 @@ class HookTests(unittest.TestCase):
             (api, False),
         ):
             event = {**shell, "tool_input": {"command": command}}
-            self.hook("PreToolUse", event)
+            self.assert_preflight_allowed(event)
             self.hook("PostToolUse", {**event, "tool_response": {"exit_code": 0}})
             warning = self.hook("PreToolUse", commit)
             self.assertEqual("drift-detector" in warning, expected)
@@ -1250,7 +1418,7 @@ class HookTests(unittest.TestCase):
                 session_id="compiler-session", agent_id="worker", tool_use_id=identifier,
                 cwd=str(self.project), tool_name="Bash", tool_input={"command": "pytest -q compiler"},
             )
-            self.hook("PreToolUse", event)
+            self.assert_preflight_allowed(event)
             self.hook("PostToolUse", dict(event, tool_response={"exit_code": 0, "stdout": output}))
 
         self.assertEqual(requirement(), "unobserved")
@@ -1427,7 +1595,7 @@ class HookTests(unittest.TestCase):
         commit = {**shell, "tool_input": {"command": "git commit -m update"}}
         suite = {**shell, "tool_input": {"command": "python -m unittest discover"}}
         for code in (0, 1, 0):
-            self.hook("PreToolUse", suite)
+            self.assert_preflight_allowed(suite)
             self.hook("PostToolUse", {**suite, "tool_response": {"exit_code": code}})
             message = self.hook("PreToolUse", commit)
             self.assertEqual("drift-detector" in message, bool(code))

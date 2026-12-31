@@ -17,6 +17,6 @@ Notes:
 - The `security` and `autopilot` packs are opt-in.
 - Custom packs activate when listed in `packs:` and `custom_rules_dir` is set.
 - CLI integration runs external tools (linters, scanners) on PostToolUse.
-- Use `agentlint list-rules` to see all rules, or `agentlint list-rules --pack <name>` to filter.
-- Run `agentlint doctor` to diagnose misconfigurations.
+- Use `"${CLAUDE_PLUGIN_ROOT}/bin/resolve-and-run.sh" list-rules` to see all rules. Add `--pack` with the chosen pack name to filter.
+- Run `"${CLAUDE_PLUGIN_ROOT}/bin/resolve-and-run.sh" doctor --project-dir "$CLAUDE_PROJECT_DIR"` to diagnose misconfigurations.
 - Full reference: https://github.com/mauhpr/agentlint/blob/main/docs/configuration.md

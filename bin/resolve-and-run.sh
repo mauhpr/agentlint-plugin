@@ -82,6 +82,8 @@ observe_once() {
   diagnostic=$(exec "$@" 2>&1 >&3 3>&-) || result=$?
   case "$result:$diagnostic" in
     2:"Usage: "*"
+Error: No such command 'observe'."|2:*"
+Usage: "*"
 Error: No such command 'observe'."|2:"Error: No such command 'observe'."|2:"unsupported observe")
       echo "agentlint: activity visibility unknown; upgrade AgentLint to 2.11.0 or newer for passive observation. Existing policy checks remain active." >&2
       printf 'drop'

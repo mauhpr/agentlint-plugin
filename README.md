@@ -2,7 +2,7 @@
 
 **Local guardrails, hook diagnostics, and guided fixes inside Claude Code.**
 
-This plugin connects [AgentLint](https://github.com/mauhpr/agentlint) to Claude Code's supported Bash, Write, and Edit hooks. It also adds three specialist agents, two slash commands, and an optional MCP connection.
+This plugin connects [AgentLint](https://github.com/mauhpr/agentlint) to Claude Code's supported Bash, Write, and Edit hooks. It also adds three specialist agents, four slash commands, and an optional MCP connection.
 
 AgentLint checks proposed actions, returns findings to Claude, and can deny pre-tool actions with ERROR findings. Many risky operations warn by default; stricter security and infrastructure packs are opt-in. [See exactly what is covered](https://mauhpr.github.io/agentlint/coverage/).
 
@@ -90,14 +90,14 @@ report compatibility and rollback.
 
 ## Version compatibility
 
-For this **3.0.0** plugin release, use AgentLint 3.0.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **3.0.1** plugin release, use AgentLint 3.0.1 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==3.0.0` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==3.0.1` selects that interpreter.
 
 The file-write guard allows read-only AWK filters such as `awk 'NR>1 && /ready/' input`.
 If the AWK action redirects output, the denial identifies the destination.
@@ -318,8 +318,15 @@ Use the matching local engine. The plugin launches installed commands only.
 It has no downloads, telemetry, model or delivery client. A host receives
 hook results and controls its own logs. Review project commands and Python
 extensions before enabling them. They run with direct networking denied on
-[supported systems](https://mauhpr.github.io/agentlint/agentchute/) and
+[supported systems](https://mauhpr.github.io/agentlint/offline/) and
 retain local file access. Keep code review, tests and branch protection in place.
+
+### Local rule data
+
+For snapshot-backed checks, set `AGENTLINT_LOCAL_FEEDS_DIR` to a trusted absolute
+directory outside your project before starting Claude. See [snapshot formats](https://mauhpr.github.io/agentlint/offline/#local-snapshots)
+and keep them current. Existing locked policies remain active. Inspect them with
+`agentlint policy status` before retiring legacy settings.
 
 ## Community and security
 
