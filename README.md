@@ -68,16 +68,36 @@ The first three are agent definitions. The remaining entries are slash commands.
 
 The plugin also registers the `agentlint-mcp` server when its optional dependencies are installed. MCP checks are on demand and advisory; native hooks supply enforcement. [MCP setup](https://mauhpr.github.io/agentlint/agents/mcp-hosts/) · [MCP tools](https://mauhpr.github.io/agentlint/mcp/)
 
+## Moving to AgentLint 3
+
+Upgrade the engine first. The installed Claude hooks continue using native
+permission responses. Keep the default output format in the hook manifest.
+
+For a custom runner, send one JSON proposal on standard input from the
+project root. This example evaluates a read without running it.
+
+```sh
+printf '%s\n' '{"tool_name":"shell","tool_input":{"command":"wc -l README.md"}}' \
+  | agentlint check --adapter generic --event pre_tool_use --project-dir . --format decision
+```
+
+Proceed only on exit 0 with a valid version 1 `decision` report that says
+`allow`. Stop on a denial, incomplete analysis, missing or malformed output,
+an unfamiliar version or a mismatch between the decision and exit code.
+See the
+[migration guide](https://mauhpr.github.io/agentlint/migration-v3/) for
+report compatibility and rollback.
+
 ## Version compatibility
 
-For this **2.21.0** plugin release, use AgentLint 2.21.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **3.0.0** plugin release, use AgentLint 3.0.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.21.0` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==3.0.0` selects that interpreter.
 
 The file-write guard allows read-only AWK filters such as `awk 'NR>1 && /ready/' input`.
 If the AWK action redirects output, the denial identifies the destination.

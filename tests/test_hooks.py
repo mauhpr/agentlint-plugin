@@ -155,6 +155,74 @@ class HookTests(unittest.TestCase):
         self.assertEqual(mcp["env"]["PYTHONHOME"], "")
         self.assertEqual(mcp["env"]["PYTHONSAFEPATH"], "1")
 
+    def test_portable_contract_keeps_native_enforcement(self):
+        command = [
+            str(ROOT / "bin/resolve-and-run.sh"), "check",
+            "--adapter", "claude", "--event", "PreToolUse",
+            "--project-dir", str(self.project), "--format", "decision",
+        ]
+
+        def check(request, expected):
+            result = subprocess.run(
+                command, input=json.dumps(request), text=True, capture_output=True,
+                env=self.env, cwd=self.project, timeout=15,
+            )
+            self.assertEqual(result.returncode, expected, result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual(data["report_type"], "decision")
+            self.assertEqual(data["schema_version"], 1)
+            self.assertEqual(data["engine_version"], VERSION)
+            self.assertEqual(data["adapter"], "claude")
+            self.assertTrue(data["policy_sources"])
+            return data
+
+        blocked = {"tool_name": "Bash", "tool_input": {"cmd": "cp in.txt out.txt"}}
+        denied = check(blocked, 1)
+        self.assertEqual(denied["decision"], "deny")
+        self.assertIn("no-bash-file-write", denied["rule_ids_evaluated"])
+        self.assertNotIn("max-file-size", denied["rule_ids_evaluated"])
+        native = json.loads(self.hook("PreToolUse", blocked))
+        self.assertNotIn("schema_version", native)
+        self.assertEqual(native["hookSpecificOutput"]["permissionDecision"], "deny")
+        safe = check({"tool_name": "Bash", "tool_input": {"cmd": "ls"}}, 0)
+        self.assertEqual(safe["decision"], "allow")
+
+        nested = self.project / "sub"
+        nested.mkdir()
+        (nested / "test.py").write_text("old = 1\nold = 1\n")
+        proposal = {
+            "tool_name": "Edit",
+            "cwd": str(nested),
+            "tool_input": {"path": "test.py", "old_string": "old = 1", "new_string": "new = 2"},
+        }
+        pending = check(proposal, 2)
+        self.assertEqual(pending["decision"], "incomplete")
+        self.assertTrue(any(row["rule_id"] == "edit-preview" for row in pending["violations"]))
+        (nested / "test.py").write_text("old = 1\n")
+        self.assertEqual(check(proposal, 0)["decision"], "allow")
+        self.assertEqual((nested / "test.py").read_text(), "old = 1\n")
+
+    def test_portable_readme_example(self):
+        args = ["check", "--adapter", "generic", "--event", "pre_tool_use",
+                "--project-dir", ".", "--format", "decision"]
+        self.assertIn("agentlint " + " ".join(args), (ROOT / "README.md").read_text())
+        for executable in ("agentlint", str(ROOT / "bin/resolve-and-run.sh")):
+            for command, decision, code in (
+                ("wc -l README.md", "allow", 0), ("cp in.txt out.txt", "deny", 1)
+            ):
+                payload = {"tool_name": "shell", "tool_input": {"command": command}}
+                result = subprocess.run(
+                    [executable, *args], input=json.dumps(payload), text=True, capture_output=True,
+                    cwd=self.project, env=self.env, timeout=15,
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["report_type"], "decision")
+                self.assertEqual(data["schema_version"], 1)
+                self.assertEqual(data["decision"], decision)
+                self.assertEqual(data["adapter"], "generic")
+                self.assertEqual(data["engine_version"], VERSION)
+
     def test_manifest_matches_core_generated_claude_hooks(self):
         result = subprocess.run(
             [

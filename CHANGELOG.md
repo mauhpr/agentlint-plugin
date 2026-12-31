@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.0.0 (2026-12-30) — Support AgentLint 3 decisions
+
+Use with AgentLint 3.0.0 or newer. Update the Python engine separately.
+
+- Keep Claude's native permission responses for installed hooks. Custom runners can opt into the versioned pre-tool decision format.
+- Test the resolver with an allowed operation, a denied operation and incomplete input. Follow the [migration guide](https://mauhpr.github.io/agentlint/migration-v3/) before changing enforcement.
+
 ## v2.21.0 (2026-12-30) — Readiness for the selected snapshot
 
 Use with AgentLint 2.21.0 or newer. Update the Python engine separately.
