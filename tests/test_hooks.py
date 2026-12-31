@@ -1155,13 +1155,27 @@ class HookTests(unittest.TestCase):
         def requirement():
             result = subprocess.run(
                 [str(ROOT / "bin/resolve-and-run.sh"), "impact", "--json",
-                 "--session-id", "compiler-session"],
+                 "--session-id", "compiler-session", "--adapter", "claude",
+                 "--agent-id", "worker"],
                 cwd=self.project, env=self.env, capture_output=True, text=True, check=True,
             )
             data = json.loads(result.stdout)
             self.assertEqual(data["engine_version"], VERSION)
             self.assertEqual(data["requirements"][0]["name"], "public-syntax")
-            return data["requirements"][0]["checks"][0]["reason"]
+            reason = data["requirements"][0]["checks"][0]["reason"]
+            readiness = data["readiness"]
+            if reason == "unobserved":
+                self.assertFalse(readiness["observations"])
+            else:
+                self.assertEqual(data["session"]["status"], "available")
+                observed, = readiness["observations"]
+                self.assertEqual(observed["runner"], "pytest")
+                self.assertEqual(observed["worktree"], str(self.project.resolve()))
+                self.assertEqual(observed["revision"], data["tip"])
+                self.assertEqual(observed["reason"], reason)
+                self.assertEqual(observed["result"], "skipped" if reason == "skipped" else "passed")
+                self.assertEqual(observed["exit_code"], 0)
+            return reason
 
         def observe(identifier, output):
             event = dict(

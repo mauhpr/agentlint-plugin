@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.21.0 (2026-12-30) — Readiness for the selected snapshot
+
+Use with AgentLint 2.21.0 or newer. Update the Python engine separately.
+
+- Use `/agentlint:lint-impact` to explain observed edits, current and stale verification, review scope and the next suggested check.
+- Distinguish a suite result from the proof required for this checkout and commit. A successful preview alone gives no approval.
+
 ## v2.20.0 (2026-12-30) — Local hooks with a single observation process
 
 Use with AgentLint 2.20.0 or newer. Update the Python engine separately.
