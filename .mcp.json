@@ -2,7 +2,7 @@
   "mcpServers": {
     "agentlint": {
       "command": "agentlint-mcp",
-      "env": {}
+      "env": { "PYTHONPATH": "", "PYTHONHOME": "", "PYTHONSAFEPATH": "1" }
     }
   }
 }

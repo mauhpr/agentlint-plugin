@@ -70,14 +70,14 @@ The plugin also registers the `agentlint-mcp` server when its optional dependenc
 
 ## Version compatibility
 
-For this **2.19.0** plugin release, use AgentLint 2.19.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
+For this **2.20.0** plugin release, use AgentLint 2.20.0 or newer. The installed Python package supplies the rules. Update the plugin and engine separately.
 
 Upgrade the engine with `uv tool upgrade agentlint`, update the marketplace plugin,
 then restart Claude Code when it is safe to do so without interrupting a pending
 approval request. Run `agentlint status` to check the engine and Python versions.
 If a hook reports incomplete analysis, check the file syntax and make sure the
 engine uses a Python version that can parse the project. For Python 3.14 projects,
-`uv tool install --python 3.14 --reinstall agentlint==2.19.0` selects that interpreter.
+`uv tool install --python 3.14 --reinstall agentlint==2.20.0` selects that interpreter.
 
 The file-write guard allows read-only AWK filters such as `awk 'NR>1 && /ready/' input`.
 If the AWK action redirects output, the denial identifies the destination.
@@ -265,11 +265,17 @@ Use [approvals and evidence](https://mauhpr.github.io/agentlint/approvals-and-ev
 
 ## How the binary is found
 
-Hooks call `bin/resolve-and-run.sh`. It looks for `agentlint` on `PATH`, in `~/.local/bin`, in the uv tool location, then tries `python -m agentlint`. If resolution fails, install the package and check the environment that launches Claude Code.
+Hooks call `bin/resolve-and-run.sh`. It looks for `agentlint` on `PATH`, in `~/.local/bin`, in the uv tool location, then uses the installed Python scripts directory or module entry point. If resolution fails, install the package and check the environment that launches Claude Code.
 
-For `observe` only, the resolver probes command support without event stdin before
-forwarding the original payload. Unsupported observation emits an upgrade diagnostic
-on stderr and no approval response. This capability check never skips policy commands.
+Use trusted executables on `PATH`. The hooks clear `PYTHONPATH` and `PYTHONHOME`
+before launching a console script or Python module. The bundled MCP configuration
+also clears these overrides. Install packages in the engine environment. The
+Python fallback respects `PYTHONNOUSERSITE` when the caller sets it.
+
+For `observe`, the resolver forwards the event once without a separate help
+probe. If an older installation lacks the command, the plugin recommends an
+upgrade on stderr and returns no approval response. Policy checks always
+preserve the engine's output and exit code.
 
 ## Troubleshooting
 
@@ -282,7 +288,12 @@ on stderr and no approval response. This capability check never skips policy com
 | A rule repeatedly flags legitimate work | Follow the false-positive guide before changing broad policy |
 | A hook times out | Use diagnostics to identify the slow rule or external CLI; inspect the event timeouts above |
 
-AgentLint is a rule and heuristic layer, not a sandbox. Keep review, tests, branch protection, and scoped credentials in place. Cloud event delivery is optional; see [privacy and optional AgentChute](https://mauhpr.github.io/agentlint/agentchute/).
+Use the matching local engine. The plugin launches installed commands only.
+It has no downloads, telemetry, model or delivery client. A host receives
+hook results and controls its own logs. Review project commands and Python
+extensions before enabling them. They run with direct networking denied on
+[supported systems](https://mauhpr.github.io/agentlint/agentchute/) and
+retain local file access. Keep code review, tests and branch protection in place.
 
 ## Community and security
 
