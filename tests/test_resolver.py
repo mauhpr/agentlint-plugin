@@ -132,6 +132,14 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(self.log.read_text(), call + "\n")
         return call + "\n\n"
 
+    def test_project_python_home_cannot_replace_the_engine_runtime(self):
+        for location in LAUNCHES:
+            with self.subTest(location=location):
+                self.install(location)
+                result = self.run_resolver("status", PYTHONHOME=str(self.root))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, self.assert_single_call(location, ("status",)))
+
     def test_console_and_module_resolution_keep_python_paths_out_of_the_checkout(self):
         for location in LAUNCHES:
             with self.subTest(location=location):
@@ -197,6 +205,72 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("upgrade", result.stderr.lower())
         self.assert_single_call("path", OBSERVE)
+
+    def test_plugin_commands_route_through_isolated_resolver(self):
+        self.install("local")
+        (self.root / "sitecustomize.py").write_text(
+            "import sys\nprint('unexpected checkout import', file=sys.stderr)\n"
+        )
+        plugin = self.root / "plugin dir"
+        plugin.symlink_to(ROOT, target_is_directory=True)
+        project = str(self.root / "test project")
+        for name, args in (
+            ("lint-status", ["status", "--project-dir", project]),
+            ("lint-session", ["report", "--summary", "--last", "--format", "json",
+                              "--project-dir", project]),
+            ("lint-impact", ["impact", "--project-dir", project, "--json"]),
+        ):
+            with self.subTest(name=name):
+                prompt = (ROOT / "commands" / (name + ".md")).read_text()
+                command, = [
+                    line for line in prompt.split("`")[1::2]
+                    if " --project-dir " in line and args[0] in line and (
+                        name != "lint-status" or "--json" not in line
+                    )
+                ]
+                self.assertEqual(shlex.split(command), [
+                    "${CLAUDE_PLUGIN_ROOT}/bin/resolve-and-run.sh",
+                    *["$CLAUDE_PROJECT_DIR" if value == project else value for value in args],
+                ])
+                self.launches.write_text("")
+                self.log.write_text("")
+                result = subprocess.run(
+                    ["/bin/sh", "-c", command],
+                    cwd=self.root, input=PAYLOAD, text=True, capture_output=True,
+                    env={"HOME": str(self.home), "PATH": str(self.bin),
+                         "PYTHONPATH": str(self.root), "CLAUDE_PLUGIN_ROOT": str(plugin),
+                         "CLAUDE_PROJECT_DIR": project, "FAKE_CALLS": str(self.log),
+                         "FAKE_LAUNCHES": str(self.launches)},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("unexpected checkout import", result.stderr)
+                self.assertEqual(result.stdout, self.assert_single_call("local", args))
+
+    def test_bare_click_diagnostic_suppresses_legacy_observer_reply(self):
+        self.install("path")
+        result = self.run_resolver(*OBSERVE, FAKE_LEGACY="Error: No such command 'observe'.")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("upgrade", result.stderr.lower())
+        self.assert_single_call("path", OBSERVE)
+
+    def test_legacy_click_usage_after_a_startup_warning(self):
+        self.install("path")
+        result = self.run_resolver(*OBSERVE, FAKE_LEGACY="startup warning\n" + UNKNOWN)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("upgrade", result.stderr.lower())
+        self.assert_single_call("path", OBSERVE)
+
+    def test_observer_near_misses_preserve_engine_output_and_status(self):
+        self.install("path")
+        for diagnostic in ("startup warning\n" + UNKNOWN + "\nother error",
+                           "Not " + UNKNOWN, "startup warning\nError: No such command 'observe'."):
+            with self.subTest(diagnostic=diagnostic):
+                result = self.run_resolver(*OBSERVE, FAKE_EXIT="2", FAKE_STDERR=diagnostic)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr, diagnostic + "\n")
+                self.assertEqual(result.stdout, self.assert_single_call("path", OBSERVE))
 
     def test_observer_failure_is_not_a_missing_command(self):
         self.install("path")

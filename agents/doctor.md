@@ -24,9 +24,9 @@ You are a diagnostic agent for AgentLint configuration issues.
    - Warn about any unknown rule IDs in the rules section
 
 3. **Check hook installation:**
-   - Read `.claude/settings.json` and verify agentlint hooks are registered
-   - Check that PreToolUse, PostToolUse, and Stop hooks are present
-   - Verify the agentlint command path resolves correctly
+   - Check `agentlint status --project-dir "$CLAUDE_PROJECT_DIR"` for observed Claude events in this project. Distinguish observed calls from configured coverage.
+   - Check the enabled marketplace or local plugin and the user's and project's Claude hook settings. The plugin supplies hooks through its manifest even when project settings are absent.
+   - Verify PreToolUse, PostToolUse, and Stop registrations and the command path. Flag duplicate registrations. When coverage is unclear, ask for a harmless call and recheck status.
 
 4. **Check custom rules:**
    - If `custom_rules_dir` is set, verify the directory exists and has .py files
@@ -39,7 +39,7 @@ You are a diagnostic agent for AgentLint configuration issues.
 
 6. **Suggest improvements:**
    - If no config exists, offer to run `agentlint init`
-   - If hooks are missing, offer to run `agentlint setup`
+   - Offer `agentlint setup claude` only when the plugin is inactive and there is no native registration. Never add a second installation to repair the first.
    - Suggest optimal pack configuration based on project files
    - If an AGENTS.md file exists, suggest running `agentlint import-agents-md`
    - If project has `.github/workflows/` or uses cloud CLIs, suggest autopilot pack
